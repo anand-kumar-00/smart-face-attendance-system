@@ -1,5 +1,7 @@
 import { Database, RefreshCw, Server } from 'lucide-react'
 
+import ErrorState from '../common/ErrorState'
+import LoadingState from '../common/LoadingState'
 import StatusBadge from '../common/StatusBadge'
 
 function formatTimestamp(isoString) {
@@ -25,30 +27,26 @@ export default function SystemStatusCard({ health, isLoading, error, onRefresh }
       </div>
 
       {error && (
-        <div className="state" role="alert">
-          <StatusBadge variant="danger">Backend unreachable</StatusBadge>
-          <p>{error}</p>
-          <p className="state__hint">
-            Make sure the backend is running on port 8000, then press Refresh.
-          </p>
-        </div>
+        <ErrorState
+          title="Backend unreachable"
+          message={`${error}. Make sure the backend is running on port 8000.`}
+        />
       )}
 
-      {!error && !health && (
-        <div className="state">
-          <span className="spinner" aria-hidden="true" />
-          <p className="state__hint">Checking the backend…</p>
-        </div>
-      )}
+      {!error && !health && <LoadingState message="Checking the backend…" />}
 
       {!error && health && (
         <ul className="status-list">
           <li className="status-list__row">
-            <span className="status-list__label"><Server size={18} /> Backend API</span>
+            <span className="status-list__label">
+              <Server size={18} /> Backend API
+            </span>
             <StatusBadge variant="success">Online</StatusBadge>
           </li>
           <li className="status-list__row">
-            <span className="status-list__label"><Database size={18} /> Database</span>
+            <span className="status-list__label">
+              <Database size={18} /> Database
+            </span>
             <StatusBadge variant={isDatabaseConnected ? 'success' : 'warning'}>
               {isDatabaseConnected ? 'Connected' : 'Disconnected'}
             </StatusBadge>
