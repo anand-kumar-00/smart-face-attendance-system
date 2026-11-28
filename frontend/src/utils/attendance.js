@@ -1,4 +1,4 @@
-import { daysAgoISO, formatWeekday } from './format'
+import { daysAgoISO, formatWeekday, toLocalISODate } from './format'
 
 export const LOW_ATTENDANCE_THRESHOLD = 75
 export const GOOD_ATTENDANCE_THRESHOLD = 85
@@ -100,4 +100,47 @@ export function getLectureOptions(classItem, subject) {
     .filter((slot) => slot.subject === subject)
     .map((slot) => `${slot.day} ${slot.start} - ${slot.end}`)
   return [...scheduled, EXTRA_LECTURE_LABEL]
+}
+
+function getMinutesFromTime(time) {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time)
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null
+}
+
+/** Returns the scheduled class slots that are active at the given local time. */
+export function getScheduledSlotsAt(classes, date = new Date()) {
+  const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const weekday = weekdays[date.getDay()]
+  const currentMinutes = date.getHours() * 60 + date.getMinutes()
+  const dateKey = toLocalISODate(date)
+
+  return classes.flatMap((classItem) =>
+    (classItem.schedule ?? []).flatMap((slot) => {
+      if (slot.day !== weekday) return []
+      const start = getMinutesFromTime(slot.start)
+      const end = getMinutesFromTime(slot.end)
+      if (
+        start === null ||
+        end === null ||
+        start >= end ||
+        currentMinutes < start ||
+        currentMinutes >= end
+      ) {
+        return []
+      }
+
+      const endsAt = new Date(date)
+      endsAt.setHours(Math.floor(end / 60), end % 60, 0, 0)
+
+      return [
+        {
+          classItem,
+          slot,
+          endsAt,
+          lecture: `${slot.day} ${slot.start} - ${slot.end}`,
+          scheduleKey: `${dateKey}:${classItem.id}:${slot.subject}:${slot.start}:${slot.end}`,
+        },
+      ]
+    }),
+  )
 }

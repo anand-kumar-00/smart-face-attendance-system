@@ -31,8 +31,14 @@ export default function FaceCamera({ status, onResults }) {
           return
         }
 
-        videoRef.current.srcObject = stream
-        await videoRef.current.play()
+        const video = videoRef.current
+        if (!video) {
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
+
+        video.srcObject = stream
+        await video.play()
         if (!active) return
         timer = window.setInterval(async () => {
           const video = videoRef.current

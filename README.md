@@ -24,15 +24,17 @@ production-ready.
 
 ### Open with VS Code Live Server
 
-Open the repository root in VS Code and allow the **Start Vite frontend**
-automatic task when prompted. Then click **Go Live**. Live Server serves on
-http://127.0.0.1:5500 and proxies the app to Vite on port 5173.
+Open the repository root in VS Code and allow the **Start FastAPI backend** and
+**Start Vite frontend** automatic tasks when prompted. The backend task requires
+the `backend/venv` environment and installed backend requirements below. Then
+click **Go Live**. Live Server serves on http://127.0.0.1:5500 and proxies the
+app to Vite on port 5173.
 
 If automatic tasks are disabled, run **Tasks: Run Task** from the Command
-Palette and choose **Start Vite frontend** before clicking **Go Live**. The
-Live Server extension is required.
+Palette and start both backend and frontend tasks before clicking **Go Live**.
+The Live Server extension is required.
 
-Backend, in the first terminal:
+Set up the backend once in the first terminal:
 
 ```powershell
 cd backend
@@ -42,6 +44,10 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+After setup, VS Code starts the backend automatically with the workspace task.
+The API health endpoint is http://127.0.0.1:8000/api/health; the frontend
+proxies `/api` requests to it.
 
 Frontend, in a second terminal:
 
@@ -75,11 +81,18 @@ public internet.
 
 In **Students**, choose **Add student**, enable **Register a face for
 attendance**, confirm consent, and take a clear front-facing photo. The backend
-detects one face and stores only its normalised face crop locally. Start an
-attendance session to scan faces every 2.5 seconds. Recognised students are
-automatically marked Present once per session; stop the session to save it and
-mark remaining students Absent. Review/correct the roster manually before
-stopping.
+detects one face and stores only its normalised face crop locally. In **Classes**,
+set each class's weekday, start time, end time, and subject. Keep the **Attendance**
+page open during scheduled classes: sessions start at the scheduled time, scan
+faces every 2.5 seconds, and save at the scheduled end. Recognised students are
+automatically marked Present once per session; students still unmarked at the end
+are marked Absent. Camera permission and backend connectivity are required.
+Attendance can also be started manually. Review/correct the roster while a
+session is running.
+
+Automatic scheduling uses the browser's local time and runs only while the
+Attendance page is open. If multiple classes overlap, the app skips automatic
+start and displays a warning.
 
 This is a demo only: LBPH is sensitive to lighting and pose, its displayed
 score is not calibrated, and there is no liveness detection or authentication.

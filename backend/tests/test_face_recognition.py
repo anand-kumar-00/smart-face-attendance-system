@@ -1,6 +1,7 @@
 """Focused tests for face image validation and the no-face recognition path."""
 
 import asyncio
+import base64
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -26,6 +27,18 @@ class FaceRecognitionTests(unittest.TestCase):
     def test_rejects_malformed_base64(self) -> None:
         with self.assertRaises(FaceInputError):
             self.service.decode_image("not-base64")
+
+    def test_accepts_line_wrapped_base64(self) -> None:
+        image = np.zeros((240, 320, 3), dtype=np.uint8)
+        encoded, buffer = cv2.imencode(".jpg", image)
+        self.assertTrue(encoded)
+        base64_text = base64.b64encode(buffer.tobytes()).decode("ascii")
+        line_wrapped = "\n".join(
+            base64_text[index : index + 32]
+            for index in range(0, len(base64_text), 32)
+        )
+        decoded = self.service.decode_image(line_wrapped)
+        self.assertEqual(decoded.shape, image.shape)
 
     def test_registration_endpoint_returns_422_for_invalid_image(self) -> None:
         request = FaceImageRequest(student_id="student-1", image_data="not-base64")

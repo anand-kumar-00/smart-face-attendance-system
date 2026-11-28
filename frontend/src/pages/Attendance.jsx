@@ -1,5 +1,5 @@
 import { Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import AttendanceRoster from '../components/attendance/AttendanceRoster'
 import RecognitionPanel from '../components/attendance/RecognitionPanel'
@@ -16,13 +16,14 @@ import {
   STATUS_LABELS,
   STATUS_VARIANTS,
   getLectureOptions,
+  getScheduledSlotsAt,
 } from '../utils/attendance'
 import { formatTimeNow, toLocalISODate } from '../utils/format'
 
 const INITIAL_SETUP = { classId: '', subject: '', lecture: '' }
 
 export default function Attendance() {
-  const { classes, students, recordSession } = useDemoData()
+  const { classes, students, sessions, recordSession } = useDemoData()
   const toast = useToast()
 
   const [setup, setSetup] = useState(INITIAL_SETUP)
@@ -30,7 +31,10 @@ export default function Attendance() {
   const [marks, setMarks] = useState({}) // { [studentId]: { status, method, time } }
   const [recognizedStudents, setRecognizedStudents] = useState([])
   const [unknownFaceCount, setUnknownFaceCount] = useState(0)
-  const [sessionStartedAt, setSessionStartedAt] = useState(null)
+  const activeSessionRef = useRef(null)
+  const attemptedSchedulesRef = useRef(new Set())
+  const startSessionRef = useRef(null)
+  const stopSessionRef = useRef(null)
 
   const selectedClass = classes.find((classItem) => classItem.id === setup.classId)
   const roster = useMemo(
@@ -67,46 +71,132 @@ export default function Attendance() {
     }
   }
 
-  const handleStart = () => {
-    if (roster.length === 0) {
+  const startSession = (sessionSetup, scheduledSlot = null) => {
+    const sessionRoster = students.filter((student) => student.classId === sessionSetup.classId)
+    if (sessionRoster.length === 0) {
       toast.error('This class has no students yet. Add students first.')
       return
     }
+
+    const startedAt = new Date()
+    activeSessionRef.current = { setup: sessionSetup, startedAt, scheduledSlot }
+    setSetup(sessionSetup)
     setMarks({})
     setRecognizedStudents([])
     setUnknownFaceCount(0)
-    setSessionStartedAt(new Date())
     setStatus('running')
-    toast.info('Session started. Camera recognition is active; confirm attendance manually.')
+    toast.info(
+      scheduledSlot
+        ? `Attendance started automatically for ${scheduledSlot.classItem.name}.`
+        : 'Session started. Camera recognition is active; confirm attendance manually.',
+    )
   }
 
-  const handleStop = () => {
+  const stopSession = () => {
+    const activeSession = activeSessionRef.current
+    if (!activeSession) return
+
     const stoppedAt = formatTimeNow()
     const finalMarks = { ...marks }
-    roster.forEach((student) => {
+    const sessionRoster = students.filter(
+      (student) => student.classId === activeSession.setup.classId,
+    )
+    sessionRoster.forEach((student) => {
       if (!finalMarks[student.id]) {
         finalMarks[student.id] = { status: 'absent', method: 'session-end', time: stoppedAt }
       }
     })
     setMarks(finalMarks)
     const totals = { present: 0, late: 0, absent: 0, excused: 0 }
-    roster.forEach((student) => {
+    sessionRoster.forEach((student) => {
       totals[finalMarks[student.id].status] += 1
     })
-    recordSession({
-      classId: setup.classId,
-      subject: setup.subject,
-      lecture: setup.lecture,
-      date: toLocalISODate(sessionStartedAt ?? new Date()),
-      startTime: formatTimeNow(sessionStartedAt ?? new Date()),
-      ...totals,
-    }, roster.map((student) => ({
-      studentId: student.id,
-      status: finalMarks[student.id].status,
-    })))
+    recordSession(
+      {
+        classId: activeSession.setup.classId,
+        subject: activeSession.setup.subject,
+        lecture: activeSession.setup.lecture,
+        date: toLocalISODate(activeSession.startedAt),
+        startTime: formatTimeNow(activeSession.startedAt),
+        ...(activeSession.scheduledSlot && {
+          scheduleKey: activeSession.scheduledSlot.scheduleKey,
+        }),
+        ...totals,
+      },
+      sessionRoster.map((student) => ({
+        studentId: student.id,
+        status: finalMarks[student.id].status,
+      })),
+    )
+    activeSessionRef.current = null
     setStatus('stopped')
     toast.success('Session saved. Students who were not marked are now Absent.')
   }
+
+  startSessionRef.current = startSession
+  stopSessionRef.current = stopSession
+
+  useEffect(() => {
+    const checkSchedule = () => {
+      const now = new Date()
+      const activeSession = activeSessionRef.current
+
+      if (activeSession?.scheduledSlot) {
+        if (now >= activeSession.scheduledSlot.endsAt) {
+          stopSessionRef.current?.()
+        }
+        return
+      }
+
+      const scheduledSlots = getScheduledSlotsAt(classes, now)
+      if (scheduledSlots.length > 1) {
+        const conflictKey = `conflict:${toLocalISODate(now)}:${scheduledSlots
+          .map(({ scheduleKey }) => scheduleKey)
+          .sort()
+          .join('|')}`
+        if (!attemptedSchedulesRef.current.has(conflictKey)) {
+          attemptedSchedulesRef.current.add(conflictKey)
+          toast.error('Overlapping classes are scheduled now. Automatic attendance was not started.')
+        }
+        return
+      }
+
+      if (scheduledSlots.length === 0) return
+      const [scheduledSlot] = scheduledSlots
+      if (activeSession) {
+        attemptedSchedulesRef.current.add(scheduledSlot.scheduleKey)
+        return
+      }
+      if (attemptedSchedulesRef.current.has(scheduledSlot.scheduleKey)) return
+
+      attemptedSchedulesRef.current.add(scheduledSlot.scheduleKey)
+      const date = toLocalISODate(now)
+      const alreadyRecorded = sessions.some(
+        (session) =>
+          session.scheduleKey === scheduledSlot.scheduleKey ||
+          (session.date === date &&
+            session.classId === scheduledSlot.classItem.id &&
+            session.subject === scheduledSlot.slot.subject &&
+            session.lecture === scheduledSlot.lecture),
+      )
+      if (alreadyRecorded) return
+
+      startSessionRef.current?.(
+        {
+          classId: scheduledSlot.classItem.id,
+          subject: scheduledSlot.slot.subject,
+          lecture: scheduledSlot.lecture,
+        },
+        scheduledSlot,
+      )
+    }
+
+    const intervalId = window.setInterval(checkSchedule, 1000)
+    checkSchedule()
+    return () => window.clearInterval(intervalId)
+  }, [classes, sessions, toast])
+
+  const handleStart = () => startSession(setup)
 
   const handleMark = (studentId, newStatus) => {
     setMarks((current) => ({
@@ -168,8 +258,12 @@ export default function Attendance() {
           onStart={handleStart}
           onPause={() => setStatus('paused')}
           onResume={() => setStatus('running')}
-          onStop={handleStop}
+          onStop={stopSession}
         />
+        <p className="form-field__hint" role="status">
+          Scheduled classes start and save attendance automatically while this page is open.
+          Allow camera access before class; students not marked by the scheduled end are marked absent.
+        </p>
       </section>
 
       <div className="grid-attendance">

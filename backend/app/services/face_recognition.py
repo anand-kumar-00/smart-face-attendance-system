@@ -94,15 +94,21 @@ class FaceRecognitionService:
         if not self._faces_by_student:
             self._recognizer.clear()
             return
-        labels = list(self._labels_by_student.values())
-        faces = [self._faces_by_student[item] for item in self._labels_by_student]
+        faces: list[np.ndarray] = []
+        labels: list[int] = []
+        for student_id, label in self._labels_by_student.items():
+            face = self._faces_by_student.get(student_id)
+            if face is not None:
+                faces.append(face)
+                labels.append(label)
         self._recognizer.train(faces, np.asarray(labels, dtype=np.int32))
 
     @staticmethod
     def decode_image(image_data: str) -> np.ndarray:
         encoded = image_data.partition(",")[2] if image_data.startswith("data:") else image_data
         try:
-            image_bytes = base64.b64decode(encoded, validate=True)
+            compact_encoded = "".join(encoded.split())
+            image_bytes = base64.b64decode(compact_encoded, validate=True)
         except (binascii.Error, ValueError) as error:
             raise FaceInputError("The image must be valid base64 data") from error
 
