@@ -328,7 +328,7 @@
 .settings-grid {
   display: grid;
   gap: var(--space-6);
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   align-items: start;
 }
 
@@ -340,6 +340,7 @@
 
 .range-row input[type='range'] {
   flex: 1;
+  min-width: 0;
 }
 
 .range-row output {

@@ -20,22 +20,23 @@
   padding: var(--space-6);
 }
 
-.demo-banner {
+.data-status {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-3);
   padding: 10px 14px;
   border-radius: var(--radius-md);
   background: var(--color-blue-100);
   color: #1e40af;
   font-size: 0.85rem;
-  line-height: 1.5;
 }
 
-.demo-banner svg {
-  flex-shrink: 0;
-  margin-top: 2px;
+.data-status--error {
+  background: #fee2e2;
+  color: #991b1b;
 }
+
 
 /* ---------- Sidebar ---------- */
 

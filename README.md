@@ -1,40 +1,21 @@
-# AI-Powered Smart Face Attendance System
+# Smart Face Attendance
 
-A web-based attendance system that uses facial recognition to identify registered
-students and mark their attendance automatically.
+A React and FastAPI application for managing classes, students, attendance
+sessions, face enrollment, reports, and CSV exports.
 
-The app includes student and class management, webcam face enrollment, live
-recognition during attendance sessions, roster corrections, dashboard reports,
-CSV export, and settings. The initial student and class lists are sample data;
-changes and attendance sessions are saved in the current browser's local
-storage. Face templates are saved as normalised face crops under
-`backend/uploads/face_templates/` and are restored when the API restarts.
-MongoDB health reporting is available, but student/session data is not yet
-shared between browsers or devices. Login is a preview and the system is not
-production-ready.
+## Technology
 
-## Stack
+- Frontend: React 19, Vite, React Router, Axios, Lucide
+- Backend: Python, FastAPI, Pydantic, PyMongo
+- Database: MongoDB
+- Face recognition: OpenCV LBPH and Haar cascades
+- Authentication: bcrypt password hashing and signed JWT access tokens
 
-- Frontend: React, Vite, React Router, Axios, Lucide icons
-- Backend: Python, FastAPI, Uvicorn, Pydantic
-- Database: MongoDB (Atlas or local) via PyMongo async API
-- AI: OpenCV LBPH and Haar cascades (experimental; not production-grade)
+## Local development
 
-## Quick start (Windows PowerShell)
+Requirements: Node.js 20+, Python 3.11+, and MongoDB.
 
-### Open with VS Code Live Server
-
-Open the repository root in VS Code and allow the **Start FastAPI backend** and
-**Start Vite frontend** automatic tasks when prompted. The backend task requires
-the `backend/venv` environment and installed backend requirements below. Then
-click **Go Live**. Live Server serves on http://127.0.0.1:5500 and proxies the
-app to Vite on port 5173.
-
-If automatic tasks are disabled, run **Tasks: Run Task** from the Command
-Palette and start both backend and frontend tasks before clicking **Go Live**.
-The Live Server extension is required.
-
-Set up the backend once in the first terminal:
+Backend:
 
 ```powershell
 cd backend
@@ -45,11 +26,7 @@ Copy-Item .env.example .env
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-After setup, VS Code starts the backend automatically with the workspace task.
-The API health endpoint is http://127.0.0.1:8000/api/health; the frontend
-proxies `/api` requests to it.
-
-Frontend, in a second terminal:
+Frontend:
 
 ```powershell
 cd frontend
@@ -58,45 +35,73 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-Open http://localhost:5173 to use the dashboard. The System status card shows
-the backend API and MongoDB connection separately; MongoDB can be configured
-with `MONGODB_URI` in `backend/.env`. Phase 2 changes use sample data and reset
-when the page is refreshed.
+Open `http://localhost:5173`. Create an account from the sign-in page. The API
+is available at `http://127.0.0.1:8000/api`; interactive API documentation is
+at `/api/docs`.
 
-API docs: http://127.0.0.1:8000/api/docs
+## Environment
 
-## Mobile camera and face registration
+Backend variables are defined in `backend/.env.example`. Set `APP_ENV=production`,
+`JWT_SECRET` to a long random value, `MONGODB_URI`, `MONGODB_DB_NAME`, and the
+exact HTTPS frontend origin(s), comma-separated, in `CLIENT_URL`. `CORS_ORIGINS`
+is used only outside production. Frontend variables are defined in
+`frontend/.env.example`.
 
-Open the site in the phone's browser while the phone and development computer
-are on the same Wi-Fi. Vite already listens on the network; find the computer's
-LAN IPv4 address with `ipconfig` and browse to `http://<computer-ip>:5173`.
-Allow the app through Windows Firewall for private networks. The Vite proxy
-forwards API calls to the backend on the computer.
+Never commit `.env` files or secrets. Generate a JWT secret with:
 
-Browsers require a secure context (HTTPS, or localhost) for live camera access.
-For attendance scanning on a phone, use a trusted HTTPS setup on your local
-network or deploy the app and API behind HTTPS; plain LAN HTTP may show the UI
-but block live camera access. Do not expose this unauthenticated demo API to the
-public internet.
+```powershell
+py -c "from secrets import token_urlsafe; print(token_urlsafe(48))"
+```
 
-In **Students**, choose **Add student**, enable **Register a face for
-attendance**, confirm consent, and take a clear front-facing photo. The backend
-detects one face and stores only its normalised face crop locally. In **Classes**,
-set each class's weekday, start time, end time, and subject. Keep the **Attendance**
-page open during scheduled classes: sessions start at the scheduled time, scan
-faces every 2.5 seconds, and save at the scheduled end. Recognised students are
-automatically marked Present once per session; students still unmarked at the end
-are marked Absent. Camera permission and backend connectivity are required.
-Attendance can also be started manually. Review/correct the roster while a
-session is running.
+## Production build
 
-Automatic scheduling uses the browser's local time and runs only while the
-Attendance page is open. If multiple classes overlap, the app skips automatic
-start and displays a warning.
+```powershell
+cd frontend
+npm ci
+npm run build
+```
 
-This is a demo only: LBPH is sensitive to lighting and pose, its displayed
-score is not calibrated, and there is no liveness detection or authentication.
-Templates on disk are sensitive biometric data. Restrict access to the backend
-host, apply retention and backup policies, and obtain appropriate consent.
-Never use recognition as the sole attendance decision or expose this
-unauthenticated demo API publicly.
+The static `frontend/dist` directory can be served by a static host or a reverse
+proxy. Vercel and Netlify fallback configuration is included. Configure an API
+reverse proxy to route `/api/*` to FastAPI when using a same-origin API, or set
+`VITE_API_BASE_URL` to the HTTPS API origin when frontend and backend are hosted
+separately. The backend should be served over HTTPS behind a reverse proxy or
+platform process manager.
+
+The first account created is the initial administrator; public registration
+closes once an account exists. MongoDB network access, database credentials,
+backups, and retention policy must be configured before production use. Face
+templates are stored in `backend/uploads/face_templates` and contain sensitive
+biometric-derived data.
+
+The sitemap and robots file contain `YOUR-PRODUCTION-DOMAIN.example` as an
+explicit placeholder. Replace both with the actual HTTPS domain before
+deployment; the production domain has not been supplied.
+
+For Atlas, create a production cluster and database user, restrict network
+access to the deployed backend's outbound IP/CIDR, and set `MONGODB_URI` in
+the hosting provider's secret environment configuration. Do not copy the URI
+into the frontend or commit it.
+
+## Camera requirements
+
+Camera access requires HTTPS in production or localhost during development.
+The system uses LBPH face matching and should not be used as the sole basis
+for disciplinary decisions. Obtain consent for face processing and review
+recognition results manually.
+
+## Testing
+
+```powershell
+cd backend
+python -m unittest discover -s tests -v
+
+cd ..\frontend
+npm run build
+npm audit
+npm run test:e2e
+```
+
+Playwright tests cover protected routing, class CRUD, console errors, horizontal
+overflow, and all nine requested viewport sizes. The HTML report and screenshots
+are generated under `frontend/playwright-report` and `frontend/test-results`.

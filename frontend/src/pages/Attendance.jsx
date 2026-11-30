@@ -9,7 +9,7 @@ import FaceCamera from '../components/camera/FaceCamera'
 import EmptyState from '../components/common/EmptyState'
 import StatusBadge from '../components/common/StatusBadge'
 import PageHeader from '../components/layout/PageHeader'
-import useDemoData from '../hooks/useDemoData'
+import useAttendanceData from '../hooks/useAttendanceData'
 import useToast from '../hooks/useToast'
 import {
   ATTENDANCE_STATUSES,
@@ -23,7 +23,7 @@ import { formatTimeNow, toLocalISODate } from '../utils/format'
 const INITIAL_SETUP = { classId: '', subject: '', lecture: '' }
 
 export default function Attendance() {
-  const { classes, students, sessions, recordSession } = useDemoData()
+  const { classes, students, sessions, recordSession } = useAttendanceData()
   const toast = useToast()
 
   const [setup, setSetup] = useState(INITIAL_SETUP)
@@ -92,7 +92,7 @@ export default function Attendance() {
     )
   }
 
-  const stopSession = () => {
+  const stopSession = async () => {
     const activeSession = activeSessionRef.current
     if (!activeSession) return
 
@@ -111,7 +111,8 @@ export default function Attendance() {
     sessionRoster.forEach((student) => {
       totals[finalMarks[student.id].status] += 1
     })
-    recordSession(
+    try {
+      await recordSession(
       {
         classId: activeSession.setup.classId,
         subject: activeSession.setup.subject,
@@ -127,7 +128,11 @@ export default function Attendance() {
         studentId: student.id,
         status: finalMarks[student.id].status,
       })),
-    )
+      )
+    } catch (error) {
+      toast.error(error.response?.data?.detail || error.message || 'Could not save attendance session')
+      return
+    }
     activeSessionRef.current = null
     setStatus('stopped')
     toast.success('Session saved. Students who were not marked are now Absent.')
@@ -296,7 +301,7 @@ export default function Attendance() {
             <EmptyState
               icon={Users}
               title="No session running"
-              message="Choose a class, subject and lecture, then start a session to load the roster. Completed sessions are saved in this browser."
+              message="Choose a class, subject and lecture, then start a session to load the roster."
             />
           ) : (
             <>

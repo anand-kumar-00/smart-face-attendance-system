@@ -5,11 +5,11 @@ import ClassFormModal from '../components/classes/ClassFormModal'
 import ClassTable from '../components/classes/ClassTable'
 import ConfirmDialog from '../components/common/ConfirmDialog'
 import PageHeader from '../components/layout/PageHeader'
-import useDemoData from '../hooks/useDemoData'
+import useAttendanceData from '../hooks/useAttendanceData'
 import useToast from '../hooks/useToast'
 
 export default function Classes() {
-  const { classes, students, teachers, addClass, updateClass, deleteClass } = useDemoData()
+  const { classes, students, teachers, addClass, updateClass, deleteClass } = useAttendanceData()
   const toast = useToast()
 
   const [formState, setFormState] = useState(null) // null = closed, { classItem } = open
@@ -26,15 +26,19 @@ export default function Classes() {
     return counts
   }, [students])
 
-  const handleSubmit = (values) => {
-    if (formState.classItem) {
-      updateClass(formState.classItem.id, values)
-      toast.success(`${values.name} was updated`)
-    } else {
-      addClass(values)
-      toast.success(`${values.name} was created`)
+  const handleSubmit = async (values) => {
+    try {
+      if (formState.classItem) {
+        await updateClass(formState.classItem.id, values)
+        toast.success(`${values.name} was updated`)
+      } else {
+        await addClass(values)
+        toast.success(`${values.name} was created`)
+      }
+      setFormState(null)
+    } catch (error) {
+      toast.error(error.response?.data?.detail || error.message || 'Could not save class')
     }
-    setFormState(null)
   }
 
   const requestDelete = (classItem) => {
@@ -46,10 +50,14 @@ export default function Classes() {
     setClassToDelete(classItem)
   }
 
-  const handleConfirmDelete = () => {
-    deleteClass(classToDelete.id)
-    toast.success(`${classToDelete.name} was deleted`)
-    setClassToDelete(null)
+  const handleConfirmDelete = async () => {
+    try {
+      await deleteClass(classToDelete.id)
+      toast.success(`${classToDelete.name} was deleted`)
+      setClassToDelete(null)
+    } catch (error) {
+      toast.error(error.response?.data?.detail || error.message || 'Could not delete class')
+    }
   }
 
   return (

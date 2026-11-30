@@ -1,11 +1,12 @@
-import { Info } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 
 import Sidebar from './Sidebar'
 import Topbar from './Topbar'
+import useAttendanceData from '../../hooks/useAttendanceData'
 
 export default function AppLayout() {
+  const { isLoading, error, refresh } = useAttendanceData()
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const location = useLocation()
 
@@ -20,13 +21,13 @@ export default function AppLayout() {
       <div className="app-shell__main">
         <Topbar onMenuClick={() => setIsSidebarOpen(true)} />
         <main className="app-shell__content">
-          <div className="demo-banner" role="note">
-            <Info size={16} />
-            <span>
-              Phase 2 preview: pages show sample data that resets when you refresh. Real data
-              arrives in Phases 4 to 8.
-            </span>
-          </div>
+          {isLoading && <div className="data-status" role="status">Loading attendance data…</div>}
+          {error && (
+            <div className="data-status data-status--error" role="alert">
+              <span>{error}</span>
+              <button type="button" className="button button--secondary" onClick={refresh}>Retry</button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

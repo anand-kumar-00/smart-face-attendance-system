@@ -7,13 +7,13 @@ import StatCard from '../components/dashboard/StatCard'
 import SystemStatusCard from '../components/dashboard/SystemStatusCard'
 import TodaySummary from '../components/dashboard/TodaySummary'
 import PageHeader from '../components/layout/PageHeader'
-import useDemoData from '../hooks/useDemoData'
+import useAttendanceData from '../hooks/useAttendanceData'
 import useHealthCheck from '../hooks/useHealthCheck'
 import { buildDailyTrend, calculatePercentage, summarizeSessions } from '../utils/attendance'
 import { toLocalISODate } from '../utils/format'
 
 export default function Dashboard() {
-  const { students, classes, sessions } = useDemoData()
+  const { students, classes, sessions } = useAttendanceData()
   const { health, isLoading, error, refresh } = useHealthCheck()
   const today = toLocalISODate()
 

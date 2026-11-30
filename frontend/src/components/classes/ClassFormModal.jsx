@@ -34,7 +34,6 @@ export default function ClassFormModal({ classItem, teachers, onSubmit, onClose 
   const validate = () => {
     const found = {}
     if (!name.trim()) found.name = 'Class name is required'
-    if (!teacherId) found.teacherId = 'Select a teacher'
     if (subjects.length === 0) found.subjects = 'Add at least one subject'
     const slotsAreValid = schedule.every(
       (slot) => subjects.includes(slot.subject) && slot.end > slot.start,
@@ -68,7 +67,7 @@ export default function ClassFormModal({ classItem, teachers, onSubmit, onClose 
             />
           </FormField>
 
-          <FormField label="Teacher" htmlFor="class-teacher" error={errors.teacherId}>
+          <FormField label="Teacher" htmlFor="class-teacher" hint="Optional assignment">
             <select
               id="class-teacher"
               className="input"
@@ -76,7 +75,7 @@ export default function ClassFormModal({ classItem, teachers, onSubmit, onClose 
               onChange={(event) => setTeacherId(event.target.value)}
               aria-invalid={Boolean(errors.teacherId)}
             >
-              <option value="">Select a teacher</option>
+              <option value="">Unassigned</option>
               {teachers.map((teacher) => (
                 <option key={teacher.id} value={teacher.id}>
                   {teacher.name}

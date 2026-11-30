@@ -1,46 +1,84 @@
 import { ScanFace } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 
 import FormField from '../components/common/FormField'
+import useAuth from '../hooks/useAuth'
 import useToast from '../hooks/useToast'
 import { EMAIL_PATTERN } from '../utils/validation'
 
 export default function Login() {
   const navigate = useNavigate()
   const toast = useToast()
-  const [values, setValues] = useState({ email: '', password: '' })
+  const { user, isLoading, signIn, signUp } = useAuth()
+  const [mode, setMode] = useState('login')
+  const [values, setValues] = useState({ name: '', email: '', password: '' })
   const [errors, setErrors] = useState({})
+  const [submitting, setSubmitting] = useState(false)
+
+  if (!isLoading && user) return <Navigate to="/" replace />
 
   const handleChange = (event) => {
     const { name, value } = event.target
     setValues((current) => ({ ...current, [name]: value }))
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
     const found = {}
+    if (mode === 'register' && values.name.trim().length < 2) found.name = 'Enter your name'
     if (!EMAIL_PATTERN.test(values.email.trim())) found.email = 'Enter a valid email address'
-    if (!values.password) found.password = 'Enter your password'
+    if (mode === 'register' && values.password.length < 8) {
+      found.password = 'Use at least 8 characters'
+    } else if (!values.password) {
+      found.password = 'Enter your password'
+    }
     setErrors(found)
     if (Object.keys(found).length > 0) return
 
-    toast.info('Preview mode: sign-in is connected to the backend in Phase 3.')
-    navigate('/')
+    setSubmitting(true)
+    try {
+      if (mode === 'register') {
+        await signUp(values.name.trim(), values.email.trim().toLowerCase(), values.password)
+        toast.success('Account created')
+      } else {
+        await signIn(values.email.trim().toLowerCase(), values.password)
+        toast.success('Signed in')
+      }
+      navigate('/')
+    } catch (error) {
+      const message =
+        error.response?.data?.detail ||
+        (mode === 'register' ? 'Unable to create your account' : 'Unable to sign in')
+      toast.error(message)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
     <main className="auth-page">
       <section className="auth-card">
         <div className="auth-card__brand">
-          <span className="auth-card__logo">
-            <ScanFace size={28} />
-          </span>
+          <span className="auth-card__logo"><ScanFace size={28} /></span>
           <h1>Smart Face Attendance</h1>
-          <p>Sign in to manage your classes</p>
+          <p>{mode === 'login' ? 'Sign in to manage attendance' : 'Create an administrator account'}</p>
         </div>
 
         <form className="form-stack" onSubmit={handleSubmit} noValidate>
+          {mode === 'register' && (
+            <FormField label="Name" htmlFor="login-name" error={errors.name}>
+              <input
+                id="login-name"
+                name="name"
+                className="input"
+                value={values.name}
+                onChange={handleChange}
+                aria-invalid={Boolean(errors.name)}
+                autoComplete="name"
+              />
+            </FormField>
+          )}
           <FormField label="Email" htmlFor="login-email" error={errors.email}>
             <input
               id="login-email"
@@ -54,26 +92,33 @@ export default function Login() {
               autoFocus
             />
           </FormField>
-
           <FormField label="Password" htmlFor="login-password" error={errors.password}>
             <input
               id="login-password"
               name="password"
               type="password"
-              autoComplete="current-password"
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               className="input"
               value={values.password}
               onChange={handleChange}
               aria-invalid={Boolean(errors.password)}
             />
           </FormField>
-
-          <button type="submit" className="button button--primary button--block">
-            Sign in
+          <button type="submit" className="button button--primary button--block" disabled={submitting}>
+            {submitting ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
           </button>
         </form>
 
-        <p className="auth-card__note">Preview build: any valid-looking email and password opens the dashboard.</p>
+        <button
+          type="button"
+          className="button button--secondary button--block"
+          onClick={() => {
+            setMode((current) => (current === 'login' ? 'register' : 'login'))
+            setErrors({})
+          }}
+        >
+          {mode === 'login' ? 'Create an account' : 'Already have an account'}
+        </button>
       </section>
     </main>
   )

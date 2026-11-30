@@ -5,7 +5,7 @@ import ConfirmDialog from '../components/common/ConfirmDialog'
 import PageHeader from '../components/layout/PageHeader'
 import StudentFormModal from '../components/students/StudentFormModal'
 import StudentTable from '../components/students/StudentTable'
-import useDemoData from '../hooks/useDemoData'
+import useAttendanceData from '../hooks/useAttendanceData'
 import useToast from '../hooks/useToast'
 import { deleteFace, registerFace } from '../services/faceService'
 
@@ -17,7 +17,7 @@ export default function Students() {
     updateStudent,
     setFaceRegistered,
     deleteStudent,
-  } = useDemoData()
+  } = useAttendanceData()
   const toast = useToast()
 
   const [search, setSearch] = useState('')
@@ -46,17 +46,21 @@ export default function Students() {
   const handleSubmit = async (values) => {
     const { faceImage, ...studentValues } = values
     let savedStudent
-    if (formState.student) {
-      updateStudent(formState.student.id, studentValues)
-      savedStudent = formState.student
-    } else {
-      savedStudent = addStudent(studentValues)
+    try {
+      if (formState.student) {
+        savedStudent = await updateStudent(formState.student.id, studentValues)
+      } else {
+        savedStudent = await addStudent(studentValues)
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.detail || error.message || 'Could not save student')
+      return
     }
 
     if (faceImage) {
       try {
         await registerFace(savedStudent.id, faceImage)
-        setFaceRegistered(savedStudent.id, true)
+        await setFaceRegistered(savedStudent.id, true)
         toast.success(`Face registered for ${studentValues.name}`)
       } catch (error) {
         toast.error(
@@ -80,7 +84,12 @@ export default function Students() {
         return
       }
     }
-    deleteStudent(studentToDelete.id)
+    try {
+      await deleteStudent(studentToDelete.id)
+    } catch (error) {
+      toast.error(error.response?.data?.detail || error.message || 'Could not delete student')
+      return
+    }
     toast.success(`${studentToDelete.name} was removed`)
     setStudentToDelete(null)
   }

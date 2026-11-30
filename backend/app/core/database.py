@@ -1,6 +1,7 @@
 """MongoDB connection management using PyMongo's native async API."""
 
 import logging
+import asyncio
 
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
@@ -19,16 +20,27 @@ class MongoManager:
         self._database: AsyncDatabase | None = None
 
     async def connect(self) -> None:
-        self._client = AsyncMongoClient(
-            settings.mongodb_uri,
-            serverSelectionTimeoutMS=settings.mongodb_timeout_ms,
-        )
-        self._database = self._client[settings.mongodb_db_name]
-
-        if await self.ping():
-            logger.info("Connected to MongoDB database '%s'", settings.mongodb_db_name)
-        else:
-            logger.warning("MongoDB is not reachable. Check MONGODB_URI in backend/.env")
+        last_error = None
+        for attempt in range(3):
+            if self._client is not None:
+                await self._client.close()
+            self._client = AsyncMongoClient(
+                settings.mongodb_uri,
+                serverSelectionTimeoutMS=settings.mongodb_timeout_ms,
+                connectTimeoutMS=settings.mongodb_timeout_ms,
+                retryReads=True,
+                retryWrites=True,
+            )
+            self._database = self._client[settings.mongodb_db_name]
+            if await self.ping():
+                logger.info("Connected to MongoDB database '%s'", settings.mongodb_db_name)
+                return
+            last_error = RuntimeError("MongoDB is not reachable")
+            if attempt < 2:
+                await asyncio.sleep(1 * (attempt + 1))
+        logger.warning("MongoDB is not reachable after retries. Check MONGODB_URI")
+        if settings.app_env == "production":
+            raise RuntimeError("Could not connect to MongoDB") from last_error
 
     async def close(self) -> None:
         if self._client is not None:

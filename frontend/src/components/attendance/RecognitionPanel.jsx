@@ -6,7 +6,6 @@ import StatusBadge from '../common/StatusBadge'
 
 /**
  * recognizedStudents: [{ id, name, confidence }] with confidence from 0 to 1.
- * Nothing feeds this panel until face recognition exists (Phase 6).
  */
 export default function RecognitionPanel({ recognizedStudents = [], unknownFaceCount = 0 }) {
   return (

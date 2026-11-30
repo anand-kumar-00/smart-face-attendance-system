@@ -1,6 +1,8 @@
 """Face registration and recognition endpoints."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.api.auth import get_current_user
 
 from app.schemas.faces import (
     FaceImageRequest,
@@ -15,7 +17,10 @@ router = APIRouter(prefix="/faces", tags=["Face recognition"])
 
 
 @router.post("/register", response_model=FaceRegistrationResponse)
-async def register_face(request: FaceImageRequest) -> FaceRegistrationResponse:
+async def register_face(
+    request: FaceImageRequest,
+    _: dict = Depends(get_current_user),
+) -> FaceRegistrationResponse:
     try:
         image = face_recognition.decode_image(request.image_data)
         face_recognition.register(request.student_id, image)
@@ -26,7 +31,10 @@ async def register_face(request: FaceImageRequest) -> FaceRegistrationResponse:
 
 
 @router.post("/recognize", response_model=FaceRecognitionResponse)
-async def recognize_faces(request: FaceRecognitionRequest) -> FaceRecognitionResponse:
+async def recognize_faces(
+    request: FaceRecognitionRequest,
+    _: dict = Depends(get_current_user),
+) -> FaceRecognitionResponse:
     try:
         image = face_recognition.decode_image(request.image_data)
         matches = face_recognition.recognize(image)
@@ -48,5 +56,8 @@ async def recognize_faces(request: FaceRecognitionRequest) -> FaceRecognitionRes
 
 
 @router.delete("/{student_id}", status_code=204)
-async def delete_face(student_id: str) -> None:
+async def delete_face(
+    student_id: str,
+    _: dict = Depends(get_current_user),
+) -> None:
     face_recognition.delete(student_id)

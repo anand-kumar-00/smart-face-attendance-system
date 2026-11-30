@@ -7,13 +7,13 @@ import EmptyState from '../components/common/EmptyState'
 import ProgressBar from '../components/common/ProgressBar'
 import StatusBadge from '../components/common/StatusBadge'
 import StatCard from '../components/dashboard/StatCard'
-import useDemoData from '../hooks/useDemoData'
+import useAttendanceData from '../hooks/useAttendanceData'
 import { calculatePercentage, summarizeStudent } from '../utils/attendance'
 import { formatDate } from '../utils/format'
 
 export default function StudentProfile() {
   const { studentId } = useParams()
-  const { students, classes } = useDemoData()
+  const { students, classes } = useAttendanceData()
 
   const student = students.find((item) => item.id === studentId)
 

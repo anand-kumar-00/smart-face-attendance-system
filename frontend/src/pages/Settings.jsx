@@ -4,6 +4,7 @@ import FormField from '../components/common/FormField'
 import PageHeader from '../components/layout/PageHeader'
 import useLocalStorage from '../hooks/useLocalStorage'
 import useToast from '../hooks/useToast'
+import useAuth from '../hooks/useAuth'
 
 const DEFAULT_SETTINGS = {
   similarityThreshold: 0.45,
@@ -15,6 +16,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 
 export default function Settings() {
   const toast = useToast()
+  const { user } = useAuth()
   const [savedSettings, setSavedSettings] = useLocalStorage('recognitionSettings', DEFAULT_SETTINGS)
   const [draft, setDraft] = useState(savedSettings)
 
@@ -54,14 +56,20 @@ export default function Settings() {
           </div>
           <div className="form-stack">
             <FormField label="Name" htmlFor="account-name">
-              <input id="account-name" className="input" value="Demo Teacher" disabled readOnly />
+              <input id="account-name" className="input" value={user?.name || ''} disabled readOnly />
             </FormField>
             <FormField
               label="Role"
               htmlFor="account-role"
-              hint="Account details come from your login once authentication is built in Phase 3."
+              hint="Details are supplied by the signed-in account."
             >
-              <input id="account-role" className="input" value="Teacher" disabled readOnly />
+              <input
+                id="account-role"
+                className="input"
+                value={user?.role === 'admin' ? 'Administrator' : 'Staff'}
+                disabled
+                readOnly
+              />
             </FormField>
           </div>
         </section>
@@ -123,8 +131,7 @@ export default function Settings() {
             </FormField>
 
             <p className="form-note">
-              These values are saved in this browser only. In Phase 6 the backend reads its own
-              thresholds, and this form will be connected to them.
+              These values are saved in this browser for this installation.
             </p>
 
             <div className="form-actions">
@@ -143,7 +150,7 @@ export default function Settings() {
             <h2>Biometric data</h2>
           </div>
           <ul className="plain-list">
-            <li>Phase 6 stores only numeric face embeddings, never the photos themselves.</li>
+            <li>Face registration stores a normalised face template, not the original photo.</li>
             <li>Deleting a student also deletes their face data.</li>
             <li>Face data is never returned by the API and is limited to authorised staff.</li>
           </ul>

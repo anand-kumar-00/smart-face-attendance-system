@@ -9,7 +9,8 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { Link, NavLink } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
+import useAuth from '../../hooks/useAuth'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -21,6 +22,8 @@ const NAV_ITEMS = [
 ]
 
 export default function Sidebar({ isOpen, onClose }) {
+  const { signOut } = useAuth()
+  const navigate = useNavigate()
   const openClass = isOpen ? ' is-open' : ''
 
   return (
@@ -55,10 +58,17 @@ export default function Sidebar({ isOpen, onClose }) {
         </nav>
 
         <div className="sidebar__footer">
-          <Link to="/login" className="sidebar__link">
+          <button
+            type="button"
+            className="sidebar__link"
+            onClick={() => {
+              signOut()
+              navigate('/login', { replace: true })
+            }}
+          >
             <LogOut size={19} />
             Sign out
-          </Link>
+          </button>
         </div>
       </aside>
     </>

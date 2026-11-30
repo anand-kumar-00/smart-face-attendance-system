@@ -8,7 +8,7 @@ import ProgressBar from '../components/common/ProgressBar'
 import StatCard from '../components/dashboard/StatCard'
 import PageHeader from '../components/layout/PageHeader'
 import ReportFilters from '../components/reports/ReportFilters'
-import useDemoData from '../hooks/useDemoData'
+import useAttendanceData from '../hooks/useAttendanceData'
 import useToast from '../hooks/useToast'
 import { LOW_ATTENDANCE_THRESHOLD, calculatePercentage, summarizeStudent } from '../utils/attendance'
 import { downloadCsv, toCsv } from '../utils/csv'
@@ -28,7 +28,7 @@ const CSV_HEADERS = [
 const isLowAttendance = (row) => row.conducted > 0 && row.percentage < LOW_ATTENDANCE_THRESHOLD
 
 export default function Reports() {
-  const { students, classes } = useDemoData()
+  const { students, classes } = useAttendanceData()
   const toast = useToast()
   const [filters, setFilters] = useState({ classId: '', subject: '', lowOnly: false })
 
@@ -111,7 +111,7 @@ export default function Reports() {
     <>
       <PageHeader
         title="Reports"
-        description="Attendance totals per student. Daily, weekly, monthly and semester date ranges arrive in Phase 8, when records are stored in the database."
+        description="Attendance totals per student for the selected class and subject."
         actions={
           <button type="button" className="button button--primary" onClick={handleExport}>
             <Download size={16} /> Export CSV
