@@ -22,6 +22,9 @@ const attendanceApi = {
   async deleteStudent(id) {
     await api.delete(`/attendance/students/${encodeURIComponent(id)}`)
   },
+  async deleteMyBiometricData() {
+    await api.delete('/faces/my-data')
+  },
   async listClasses() {
     const { data } = await api.get('/attendance/classes')
     return data

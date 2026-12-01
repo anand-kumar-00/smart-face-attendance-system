@@ -35,15 +35,41 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-Open `http://localhost:5173`. Create an account from the sign-in page. The API
-is available at `http://127.0.0.1:8000/api`; interactive API documentation is
-at `/api/docs`.
+Open `http://localhost:5173`. Signup creates a staff account; administrator
+privileges are assigned only through server-side CLI commands. Create the first
+administrator from the backend directory with
+`python -m app.cli create-admin --email ADMIN_EMAIL --name 'Administrator'`;
+add another with `python -m app.cli add-admin --email ADMIN_EMAIL --name 'Name'`.
+Both commands prompt for a password. The API is available at
+`http://127.0.0.1:8000/api`; interactive API documentation is at `/api/docs`
+in development.
+
+### Using VS Code Live Server
+
+Live Server cannot run React source files because it does not provide Vite's
+JavaScript transformation or `/api` proxy. Build a Live Server bundle with
+`npm run build:live` (a normal production build uses a relative API path and is
+not suitable here):
+
+```powershell
+cd frontend
+Copy-Item .env.example .env.local
+# Set VITE_API_BASE_URL=http://127.0.0.1:8000/api in frontend/.env.local
+npm run build:live
+```
+
+Open `frontend/dist/index.html` with Live Server. Live mode uses hash routing so
+navigation stays within that file, and requires an absolute
+`VITE_API_BASE_URL`. Keep FastAPI running on port 8000. Backend CORS allows the
+Live Server origins on port 5500. Restart the backend after changing
+`backend/.env`.
 
 ## Environment
 
 Backend variables are defined in `backend/.env.example`. Set `APP_ENV=production`,
-`JWT_SECRET` to a long random value, `MONGODB_URI`, `MONGODB_DB_NAME`, and the
-exact HTTPS frontend origin(s), comma-separated, in `CLIENT_URL`. `CORS_ORIGINS`
+`JWT_SECRET` to a long random value, `MONGODB_URI`, `MONGODB_DB_NAME`,
+`FACE_TEMPLATE_DIR`, and the exact HTTPS frontend origin in `CLIENT_URL` with no
+trailing slash. `CORS_ORIGINS`
 is used only outside production. Frontend variables are defined in
 `frontend/.env.example`.
 
@@ -68,14 +94,15 @@ reverse proxy to route `/api/*` to FastAPI when using a same-origin API, or set
 separately. The backend should be served over HTTPS behind a reverse proxy or
 platform process manager.
 
-The first account created is the initial administrator; public registration
-closes once an account exists. MongoDB network access, database credentials,
+Public signup creates staff accounts only. The first administrator must be
+created with the server-side CLI; public signup never grants admin privileges.
+MongoDB network access, database credentials,
 backups, and retention policy must be configured before production use. Face
-templates are stored in `backend/uploads/face_templates` and contain sensitive
-biometric-derived data.
+templates are stored in `FACE_TEMPLATE_DIR` (default:
+`backend/uploads/face_templates`) and contain sensitive biometric-derived data.
 
-The sitemap and robots file contain `YOUR-PRODUCTION-DOMAIN.example` as an
-explicit placeholder. Replace both with the actual HTTPS domain before
+The sitemap and robots file use a build-time `SITE_URL` placeholder. Set it to
+the actual HTTPS domain before
 deployment; the production domain has not been supplied.
 
 For Atlas, create a production cluster and database user, restrict network

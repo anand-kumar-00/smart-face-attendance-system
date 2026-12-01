@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 class FaceImageRequest(BaseModel):
     student_id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
     image_data: str = Field(min_length=1, max_length=6_000_000)
+    consent: bool = False
 
 
 class FaceRecognitionRequest(BaseModel):

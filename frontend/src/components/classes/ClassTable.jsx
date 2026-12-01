@@ -19,7 +19,7 @@ export default function ClassTable({
     {
       key: 'teacher',
       header: 'Teacher',
-      render: (classItem) => teacherNameById.get(classItem.teacherId) ?? 'Unassigned',
+      render: (classItem) => classItem.teacherName?.trim() || teacherNameById.get(classItem.teacherId) || 'Unassigned',
     },
     {
       key: 'subjects',

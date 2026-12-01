@@ -12,12 +12,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from app.core.config import BACKEND_DIR
+from app.core.config import settings
 
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MATCH_DISTANCE_LIMIT = 65.0
 FACE_SIZE = (200, 200)
-DEFAULT_TEMPLATE_DIR = BACKEND_DIR / "uploads" / "face_templates"
+DEFAULT_TEMPLATE_DIR = settings.resolved_face_template_dir
 
 
 class FaceInputError(ValueError):
@@ -37,6 +37,11 @@ class FaceRecognitionService:
     def __init__(self, storage_dir: Path = DEFAULT_TEMPLATE_DIR) -> None:
         self._storage_dir = storage_dir
         self._storage_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self._storage_dir.chmod(0o700)
+        except OSError:
+            # Windows ACLs do not map POSIX modes; deployment must restrict access there.
+            pass
         self._faces_by_student: dict[str, np.ndarray] = {}
         self._labels_by_student: dict[str, int] = {}
         self._student_by_label: dict[int, str] = {}

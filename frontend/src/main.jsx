@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter, HashRouter } from 'react-router-dom'
 
 import App from './App'
 import { AuthProvider } from './context/AuthContext'
@@ -12,9 +12,11 @@ import './styles/components.css'
 import './styles/layout.css'
 import './styles/pages.css'
 
+const Router = import.meta.env.MODE === 'live' ? HashRouter : BrowserRouter
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <BrowserRouter>
+    <Router>
       <ToastProvider>
         <AuthProvider>
           <AttendanceDataProvider>
@@ -22,6 +24,6 @@ createRoot(document.getElementById('root')).render(
           </AttendanceDataProvider>
         </AuthProvider>
       </ToastProvider>
-    </BrowserRouter>
+    </Router>
   </StrictMode>,
 )

@@ -11,6 +11,7 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.pip-audit-cache/
 
 # Node
 node_modules/
@@ -28,4 +29,9 @@ Thumbs.db
 
 # Local data and logs
 backend/uploads/
+*.face-backup.enc
+*.enc
+*.archive.gz
+*.mongo.archive.gz
+face-template-backups/
 *.log

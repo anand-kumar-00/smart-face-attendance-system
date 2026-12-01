@@ -28,11 +28,8 @@ export default function Login() {
     const found = {}
     if (mode === 'register' && values.name.trim().length < 2) found.name = 'Enter your name'
     if (!EMAIL_PATTERN.test(values.email.trim())) found.email = 'Enter a valid email address'
-    if (mode === 'register' && values.password.length < 8) {
-      found.password = 'Use at least 8 characters'
-    } else if (!values.password) {
-      found.password = 'Enter your password'
-    }
+    if (mode === 'register' && values.password.length < 8) found.password = 'Use at least 8 characters'
+    else if (!values.password) found.password = 'Enter your password'
     setErrors(found)
     if (Object.keys(found).length > 0) return
 
@@ -40,17 +37,14 @@ export default function Login() {
     try {
       if (mode === 'register') {
         await signUp(values.name.trim(), values.email.trim().toLowerCase(), values.password)
-        toast.success('Account created')
+        toast.success('Staff account created')
       } else {
         await signIn(values.email.trim().toLowerCase(), values.password)
         toast.success('Signed in')
       }
       navigate('/')
     } catch (error) {
-      const message =
-        error.response?.data?.detail ||
-        (mode === 'register' ? 'Unable to create your account' : 'Unable to sign in')
-      toast.error(message)
+      toast.error(error.response?.data?.detail || (mode === 'register' ? 'Unable to create account' : 'Unable to sign in'))
     } finally {
       setSubmitting(false)
     }
@@ -62,7 +56,7 @@ export default function Login() {
         <div className="auth-card__brand">
           <span className="auth-card__logo"><ScanFace size={28} /></span>
           <h1>Smart Face Attendance</h1>
-          <p>{mode === 'login' ? 'Sign in to manage attendance' : 'Create an administrator account'}</p>
+          <p>{mode === 'login' ? 'Sign in to manage attendance' : 'Create a staff account'}</p>
         </div>
 
         <form className="form-stack" onSubmit={handleSubmit} noValidate>
@@ -105,10 +99,12 @@ export default function Login() {
             />
           </FormField>
           <button type="submit" className="button button--primary button--block" disabled={submitting}>
-            {submitting ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
+            {submitting ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create staff account'}
           </button>
         </form>
-
+        <p className="auth-card__hint">
+          Administrator accounts are provisioned by the system administrator.
+        </p>
         <button
           type="button"
           className="button button--secondary button--block"
@@ -117,7 +113,7 @@ export default function Login() {
             setErrors({})
           }}
         >
-          {mode === 'login' ? 'Create an account' : 'Already have an account'}
+          {mode === 'login' ? 'Create a staff account' : 'Already have an account? Sign in'}
         </button>
       </section>
     </main>

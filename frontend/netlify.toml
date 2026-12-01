@@ -3,6 +3,14 @@
   command = "npm run build"
 
 [[redirects]]
+  # Template: replace the backend host before deployment, or set VITE_API_BASE_URL
+  # to a separate HTTPS backend URL at build time.
+  from = "/api/*"
+  to = "https://YOUR-BACKEND-HOST.example/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 
 const viewports = [
   { name: 'mobile-320', width: 320, height: 568 },
@@ -13,14 +14,45 @@ const viewports = [
 ]
 
 let auth
+let testAdminEmail
+const testSignupEmails = []
+const testAdminPassword = 'Secure-Browser-123!'
+const backendPython = process.platform === 'win32'
+  ? '../backend/venv/Scripts/python.exe'
+  : '../backend/venv/bin/python'
 
 test.beforeAll(async ({ request }) => {
   const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`
-  const response = await request.post('http://127.0.0.1:8000/api/auth/register', {
-    data: { name: 'Browser Check', email: `browsercheck${suffix}@gmail.com`, password: 'Secure-Browser-123!' },
+  testAdminEmail = `browsercheck${suffix}@example.org`
+  const python = `import os, bcrypt; from pymongo import MongoClient; from app.core.config import settings; db=MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=settings.mongodb_timeout_ms)[settings.mongodb_db_name]; db.users.insert_one({'id':'pwtest-${suffix}','name':'Browser Check','email':os.environ['PW_TEST_EMAIL'],'role':'admin','password_hash':bcrypt.hashpw(os.environ['PW_TEST_PASSWORD'].encode(),bcrypt.gensalt()).decode(),'token_version':0})`
+  execFileSync(backendPython, ['-c', python], {
+    cwd: '../backend',
+    env: { ...process.env, PW_TEST_EMAIL: testAdminEmail, PW_TEST_PASSWORD: testAdminPassword },
+    stdio: 'pipe',
   })
-  expect(response.ok()).toBeTruthy()
+  const response = await request.post('http://127.0.0.1:8000/api/auth/login', {
+    data: { email: testAdminEmail, password: testAdminPassword },
+  })
+  expect(response.ok(), `Test admin login failed (${response.status()}): ${await response.text()}`).toBeTruthy()
   auth = await response.json()
+})
+
+test.afterAll(() => {
+  if (!testAdminEmail) return
+  const python = `import os; from pymongo import MongoClient; from app.core.config import settings; MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=settings.mongodb_timeout_ms)[settings.mongodb_db_name].users.delete_one({'email':os.environ['PW_TEST_EMAIL']})`
+  execFileSync(backendPython, ['-c', python], {
+    cwd: '../backend',
+    env: { ...process.env, PW_TEST_EMAIL: testAdminEmail },
+    stdio: 'pipe',
+  })
+  for (const testSignupEmail of testSignupEmails) {
+    const cleanupSignup = `import os; from pymongo import MongoClient; from app.core.config import settings; MongoClient(settings.mongodb_uri, serverSelectionTimeoutMS=settings.mongodb_timeout_ms)[settings.mongodb_db_name].users.delete_one({'email':os.environ['PW_TEST_EMAIL']})`
+    execFileSync(backendPython, ['-c', cleanupSignup], {
+      cwd: '../backend',
+      env: { ...process.env, PW_TEST_EMAIL: testSignupEmail },
+      stdio: 'pipe',
+    })
+  }
 })
 
 async function loginWithApi(page, legacy = null) {
@@ -131,11 +163,29 @@ test('legacy browser data migrates once and persists after reload', async ({ pag
   await page.request.delete(`http://127.0.0.1:8000/api/attendance/sessions/${sessionId}`, { headers })
 })
 
-test('public registration closes after initial administrator setup', async ({ request }) => {
+test('public signup always creates staff, never an administrator', async ({ request }) => {
+  const email = `signup${Date.now()}@example.org`
+  testSignupEmails.push(email)
   const response = await request.post('http://127.0.0.1:8000/api/auth/register', {
-    data: { name: 'Second Account', email: `second${Date.now()}@gmail.com`, password: 'Secure-Second-123!' },
+    data: { name: 'New Staff', email, password: 'Secure-Second-123!', role: 'admin' },
   })
-  expect(response.status()).toBe(403)
+  expect(response.status()).toBe(201)
+  const result = await response.json()
+  expect(result.user.role).toBe('staff')
+})
+
+test('signup form creates and signs in a staff account', async ({ page }) => {
+  const email = `signupui${Date.now()}@example.org`
+  testSignupEmails.push(email)
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Create a staff account' }).click()
+  await page.locator('#login-name').fill('Signup User')
+  await page.locator('#login-email').fill(email)
+  await page.locator('#login-password').fill('Secure-UI-123!')
+  await page.getByRole('button', { name: 'Create staff account' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  const user = await page.evaluate(() => JSON.parse(localStorage.getItem('authUser')))
+  expect(user.role).toBe('staff')
 })
 
 test('class CRUD UI works', async ({ page }) => {
@@ -145,9 +195,11 @@ test('class CRUD UI works', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Add class' }).click()
   await page.locator('#class-name').fill('Browser Test Class')
+  await page.locator('#class-teacher-name').fill('Anand Teacher')
   await page.locator('#class-subjects').fill('Browser Test Subject')
   await page.getByRole('button', { name: 'Add class' }).last().click()
   await expect(page.getByText('Browser Test Class', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Anand Teacher', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Delete Browser Test Class' }).click()
   await page.getByRole('button', { name: 'Delete', exact: true }).click()

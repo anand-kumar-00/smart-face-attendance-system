@@ -7,7 +7,7 @@ import jwt
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
-from app.api.auth import create_access_token, get_current_user
+from app.api.auth import create_access_token, get_current_user, login
 from app.core.config import Settings, settings
 
 
@@ -75,11 +75,12 @@ class AuthenticationTests(unittest.TestCase):
             app_env="production",
             mongodb_uri="mongodb+srv://cluster.example.net/app",
             jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
-            client_url="https://attendance.example.org,https://admin.example.org",
+            client_url="https://attendance.example.org",
+            face_template_dir="/private/face-templates",
         )
         self.assertEqual(
             production.cors_origins_list,
-            ["https://attendance.example.org", "https://admin.example.org"],
+            ["https://attendance.example.org"],
         )
 
         with self.assertRaises(ValueError):
@@ -88,6 +89,7 @@ class AuthenticationTests(unittest.TestCase):
                 mongodb_uri="mongodb+srv://cluster.example.net/app",
                 jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
                 client_url="*",
+                face_template_dir="/private/face-templates",
             )
         with self.assertRaises(ValueError):
             Settings(
@@ -95,12 +97,14 @@ class AuthenticationTests(unittest.TestCase):
                 mongodb_uri="mongodb+srv://cluster.example.net/app",
                 jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
                 client_url="https://attendance.example.org/path",
+                face_template_dir="/private/face-templates",
             )
         with self.assertRaises(ValueError):
             Settings(
                 app_env="production",
                 mongodb_uri="mongodb+srv://cluster.example.net/app",
                 client_url="https://attendance.example.org",
+                face_template_dir="/private/face-templates",
             )
         with self.assertRaises(ValueError):
             Settings(
@@ -108,7 +112,89 @@ class AuthenticationTests(unittest.TestCase):
                 mongodb_uri="mongodb+srv://cluster.example.net/app",
                 jwt_secret="replace-with-a-long-random-secret",
                 client_url="https://attendance.example.org",
+                face_template_dir="/private/face-templates",
             )
+
+    def test_production_configuration_requires_https_origin_no_trailing_slash_and_face_dir(self) -> None:
+        base = {
+            "app_env": "production",
+            "mongodb_uri": "mongodb+srv://cluster.example.net/app",
+            "jwt_secret": "a-random-production-secret-longer-than-thirty-two-characters",
+            "client_url": "https://attendance.example.org",
+            "face_template_dir": "/private/face-templates",
+        }
+        for key, value in (("client_url", "http://attendance.example.org"),
+                           ("client_url", ""),
+                           ("client_url", "*"),
+                           ("client_url", "https://attendance.example.org/"),
+                           ("mongodb_uri", "mongodb://localhost:27017/app"),
+                           ("mongodb_uri", "mongodb://127.0.0.2:27017/app"),
+                           ("mongodb_uri", "mongodb://[::1]:27017/app"),
+                           ("jwt_secret", None),
+                           ("jwt_secret", "short"),
+                           ("jwt_secret", "placeholder-secret-value-that-is-long-enough"),
+                           ("face_template_dir", None)):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                Settings(**{**base, key: value})
+
+    def test_production_docs_are_disabled_by_default(self) -> None:
+        import app.main as main_module
+
+        previous = main_module.settings
+        try:
+            main_module.settings = Settings(
+                app_env="production", mongodb_uri="mongodb+srv://cluster.example.net/app",
+                jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+                client_url="https://attendance.example.org", face_template_dir="/private/face-templates",
+            )
+            application = main_module.create_app()
+            self.assertIsNone(application.docs_url)
+            self.assertIsNone(application.redoc_url)
+            self.assertIsNone(application.openapi_url)
+        finally:
+            main_module.settings = previous
+
+    def test_public_signup_creates_staff_not_an_admin(self) -> None:
+        from app.api.auth import register
+        from app.schemas.auth import RegisterRequest
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        collection = SimpleNamespace(insert_one=AsyncMock())
+        request = RegisterRequest(name="New Staff", email="staff@example.org", password="Secur3-Passphrase!")
+        with patch("app.api.auth.mongo", SimpleNamespace(database={"users": collection})):
+            response = asyncio.run(register(request))
+        stored = collection.insert_one.await_args.args[0]
+        self.assertEqual(stored["role"], "staff")
+        self.assertNotEqual(stored["password_hash"], request.password)
+        self.assertEqual(response.user.role, "staff")
+        payload = jwt.decode(response.access_token, settings.jwt_signing_secret, algorithms=["HS256"])
+        self.assertEqual(payload["role"], "staff")
+
+    def test_login_failure_does_not_disclose_account_existence(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from app.schemas.auth import LoginRequest
+
+        class Users:
+            record = None
+            async def find_one(self, _query):
+                return self.record
+
+        users = Users()
+        fake_mongo = SimpleNamespace(database={"users": users})
+        request = LoginRequest(email="admin@example.org", password="wrong-password")
+        with patch("app.api.auth.mongo", fake_mongo):
+            with self.assertRaises(HTTPException) as missing:
+                asyncio.run(login(request))
+            users.record = {
+                "id": "u1", "role": "admin", "name": "Admin", "email": "admin@example.org",
+                "password_hash": bcrypt.hashpw(b"different-password", bcrypt.gensalt()).decode(),
+            }
+            with self.assertRaises(HTTPException) as wrong_password:
+                asyncio.run(login(request))
+        self.assertEqual(missing.exception.status_code, wrong_password.exception.status_code)
+        self.assertEqual(missing.exception.detail, wrong_password.exception.detail)
 
 
 if __name__ == "__main__":

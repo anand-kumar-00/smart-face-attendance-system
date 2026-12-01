@@ -45,6 +45,7 @@ class FaceRegistrationStatus(BaseModel):
 class ClassCreate(BaseModel):
     name: str = Field(min_length=1, max_length=150)
     teacherId: str = ""
+    teacherName: str = Field(default="", max_length=150)
     subjects: list[str] = Field(default_factory=list)
     schedule: list[ScheduleSlot] = Field(default_factory=list)
 
@@ -52,6 +53,7 @@ class ClassCreate(BaseModel):
 class ClassUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=150)
     teacherId: str = ""
+    teacherName: str = Field(default="", max_length=150)
     subjects: list[str] = Field(default_factory=list)
     schedule: list[ScheduleSlot] = Field(default_factory=list)
 
@@ -60,6 +62,7 @@ class ClassResponse(BaseModel):
     id: str
     name: str
     teacherId: str = ""
+    teacherName: str = ""
     subjects: list[str] = Field(default_factory=list)
     schedule: list[ScheduleSlot] = Field(default_factory=list)
 

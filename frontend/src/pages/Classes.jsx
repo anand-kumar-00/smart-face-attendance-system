@@ -89,7 +89,6 @@ export default function Classes() {
       {formState && (
         <ClassFormModal
           classItem={formState.classItem}
-          teachers={teachers}
           onSubmit={handleSubmit}
           onClose={() => setFormState(null)}
         />

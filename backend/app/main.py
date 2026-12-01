@@ -11,6 +11,7 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.database import mongo
 from app.api.routes.attendance import ensure_indexes
+from app.middleware.rate_limit import SensitiveRateLimitMiddleware
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,6 +21,13 @@ logging.basicConfig(
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    template_dir = settings.resolved_face_template_dir
+    template_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        template_dir.chmod(0o700)
+    except OSError:
+        # Windows deployment permissions are controlled by filesystem ACLs.
+        pass
     await mongo.connect()
     if await mongo.ping():
         await ensure_indexes()
@@ -31,9 +39,9 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        docs_url=f"{settings.api_prefix}/docs",
-        redoc_url=f"{settings.api_prefix}/redoc",
-        openapi_url=f"{settings.api_prefix}/openapi.json",
+        docs_url=f"{settings.api_prefix}/docs" if settings.app_env != "production" or settings.enable_api_docs else None,
+        redoc_url=f"{settings.api_prefix}/redoc" if settings.app_env != "production" or settings.enable_api_docs else None,
+        openapi_url=f"{settings.api_prefix}/openapi.json" if settings.app_env != "production" or settings.enable_api_docs else None,
         lifespan=lifespan,
     )
 
@@ -44,6 +52,7 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
+    application.add_middleware(SensitiveRateLimitMiddleware)
 
     @application.middleware("http")
     async def security_headers(request, call_next):

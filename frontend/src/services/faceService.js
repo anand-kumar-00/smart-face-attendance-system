@@ -1,7 +1,11 @@
 import api from './api'
 
-export async function registerFace(studentId, imageData) {
-  const { data } = await api.post('/faces/register', { student_id: studentId, image_data: imageData })
+export async function registerFace(studentId, imageData, consent = false) {
+  const { data } = await api.post('/faces/register', {
+    student_id: studentId,
+    image_data: imageData,
+    consent,
+  })
   return data
 }
 

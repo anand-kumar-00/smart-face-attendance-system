@@ -12,10 +12,13 @@ function parseSubjects(text) {
 }
 
 /** Pass `classItem` to edit, or leave it out to add. Mount it only while the form is open. */
-export default function ClassFormModal({ classItem, teachers, onSubmit, onClose }) {
+export default function ClassFormModal({ classItem, teachers = [], onSubmit, onClose }) {
   const isEditing = Boolean(classItem)
   const [name, setName] = useState(classItem?.name ?? '')
   const [teacherId, setTeacherId] = useState(classItem?.teacherId ?? '')
+  const [teacherName, setTeacherName] = useState(
+    classItem?.teacherName ?? teachers.find((teacher) => teacher.id === classItem?.teacherId)?.name ?? '',
+  )
   const [subjectsText, setSubjectsText] = useState(classItem ? classItem.subjects.join(', ') : '')
   const [schedule, setSchedule] = useState(classItem?.schedule ?? [])
   const [errors, setErrors] = useState({})
@@ -49,7 +52,7 @@ export default function ClassFormModal({ classItem, teachers, onSubmit, onClose 
     const found = validate()
     setErrors(found)
     if (Object.keys(found).length > 0) return
-    onSubmit({ name: name.trim(), teacherId, subjects, schedule })
+    onSubmit({ name: name.trim(), teacherId, teacherName: teacherName.trim(), subjects, schedule })
   }
 
   return (
@@ -67,21 +70,15 @@ export default function ClassFormModal({ classItem, teachers, onSubmit, onClose 
             />
           </FormField>
 
-          <FormField label="Teacher" htmlFor="class-teacher" hint="Optional assignment">
-            <select
-              id="class-teacher"
+          <FormField label="Teacher name" htmlFor="class-teacher-name" hint="Optional">
+            <input
+              id="class-teacher-name"
               className="input"
-              value={teacherId}
-              onChange={(event) => setTeacherId(event.target.value)}
-              aria-invalid={Boolean(errors.teacherId)}
-            >
-              <option value="">Unassigned</option>
-              {teachers.map((teacher) => (
-                <option key={teacher.id} value={teacher.id}>
-                  {teacher.name}
-                </option>
-              ))}
-            </select>
+              value={teacherName}
+              onChange={(event) => setTeacherName(event.target.value)}
+              maxLength={150}
+              placeholder="Enter teacher name"
+            />
           </FormField>
         </div>
 

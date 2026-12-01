@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from secrets import token_hex
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pymongo.errors import DuplicateKeyError
 
 from app.api.auth import get_current_user
 from app.core.database import mongo
@@ -34,6 +35,17 @@ def _clean(document: dict) -> dict:
 
 def _owner_filter(current_user: dict) -> dict:
     return {"owner_id": current_user["id"]}
+
+
+def _duplicate_student_error(error: DuplicateKeyError) -> HTTPException:
+    fields = (error.details or {}).get("keyPattern", {})
+    if "email" in fields:
+        detail = "A student with this email already exists"
+    elif "rollNumber" in fields:
+        detail = "This roll number is already used in the selected class"
+    else:
+        detail = "A student with these details already exists"
+    return HTTPException(status_code=409, detail=detail)
 
 
 async def _ensure_indexes() -> None:
@@ -99,7 +111,10 @@ async def create_student(
         "created_at": now,
         "updated_at": now,
     }
-    await mongo.database["students"].insert_one(student)
+    try:
+        await mongo.database["students"].insert_one(student)
+    except DuplicateKeyError as error:
+        raise _duplicate_student_error(error) from error
     return StudentResponse(**_clean(student))
 
 
@@ -142,10 +157,13 @@ async def update_student(
         changes["attendance"] = {}
     if request.faceRegistered is not None:
         changes["faceRegistered"] = request.faceRegistered
-    await collection.update_one(
-        {**_owner_filter(current_user), "id": student_id},
-        {"$set": changes},
-    )
+    try:
+        await collection.update_one(
+            {**_owner_filter(current_user), "id": student_id},
+            {"$set": changes},
+        )
+    except DuplicateKeyError as error:
+        raise _duplicate_student_error(error) from error
     document = await collection.find_one({**_owner_filter(current_user), "id": student_id})
     return StudentResponse(**_clean(document))
 
@@ -202,6 +220,7 @@ async def create_class(
         "id": f"c{token_hex(12)}",
         "name": request.name.strip(),
         "teacherId": request.teacherId,
+        "teacherName": request.teacherName.strip(),
         "subjects": list(dict.fromkeys(subject.strip() for subject in request.subjects if subject.strip())),
         "schedule": [slot.model_dump() for slot in request.schedule],
         "owner_id": current_user["id"],
@@ -233,6 +252,7 @@ async def update_class(
     changes = {
         "name": request.name.strip(),
         "teacherId": request.teacherId,
+        "teacherName": request.teacherName.strip(),
         "subjects": list(dict.fromkeys(subject.strip() for subject in request.subjects if subject.strip())),
         "schedule": [slot.model_dump() for slot in request.schedule],
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -393,6 +413,7 @@ async def migrate_local_storage(
             "id": str(legacy["id"]),
             "name": str(legacy["name"]),
             "teacherId": str(legacy.get("teacherId", "")),
+            "teacherName": str(legacy.get("teacherName", "")),
             "subjects": list(legacy.get("subjects", [])),
             "schedule": list(legacy.get("schedule", [])),
             "owner_id": owner_id,

@@ -15,7 +15,7 @@ export default function Students() {
     classes,
     addStudent,
     updateStudent,
-    setFaceRegistered,
+    refresh,
     deleteStudent,
   } = useAttendanceData()
   const toast = useToast()
@@ -59,8 +59,8 @@ export default function Students() {
 
     if (faceImage) {
       try {
-        await registerFace(savedStudent.id, faceImage)
-        await setFaceRegistered(savedStudent.id, true)
+        await registerFace(savedStudent.id, faceImage, true)
+        await refresh()
         toast.success(`Face registered for ${studentValues.name}`)
       } catch (error) {
         toast.error(

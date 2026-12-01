@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "https://YOUR-BACKEND-HOST.example/api/$1"
+    },
+    {
       "source": "/((?!api(?:/.*)?$).*)",
       "destination": "/index.html"
     }

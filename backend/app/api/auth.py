@@ -5,7 +5,7 @@ import bcrypt
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pymongo.errors import DuplicateKeyError, PyMongoError
+from pymongo.errors import DuplicateKeyError
 
 from app.core.config import settings
 from app.core.database import mongo
@@ -15,9 +15,9 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def create_access_token(user_id: str, role: str) -> str:
+def create_access_token(user_id: str, role: str, token_version: int = 0) -> str:
     expires = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_access_token_minutes)
-    payload = {"sub": user_id, "role": role, "exp": expires, "jti": token_hex(16)}
+    payload = {"sub": user_id, "role": role, "ver": token_version, "exp": expires, "jti": token_hex(16)}
     return jwt.encode(payload, settings.jwt_signing_secret, algorithm="HS256")
 
 
@@ -37,51 +37,33 @@ async def get_current_user(
     user = await mongo.database["users"].find_one({"id": user_id})
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if payload.get("ver", 0) != user.get("token_version", 0):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
     return user
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(request: RegisterRequest) -> AuthResponse:
-    users = mongo.database["users"]
-    if await users.find_one({}, {"_id": 1}):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Initial registration is closed. Contact the system administrator.",
-        )
     email = str(request.email).strip().lower()
     user_id = token_hex(16)
-    password_hash = bcrypt.hashpw(request.password.encode("utf-8"), bcrypt.gensalt()).decode("ascii")
     user = {
         "id": user_id,
         "name": request.name.strip(),
         "email": email,
-        "role": "admin",
-        "password_hash": password_hash,
+        "role": "staff",
+        "password_hash": bcrypt.hashpw(request.password.encode("utf-8"), bcrypt.gensalt()).decode("ascii"),
+        "token_version": 0,
         "created_at": datetime.now(timezone.utc),
     }
-    locks = mongo.database["system_locks"]
     try:
-        await locks.insert_one({"_id": "initial-admin-registration"})
+        await mongo.database["users"].insert_one(user)
     except DuplicateKeyError as error:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Initial registration is closed. Contact the system administrator.",
-        ) from error
-    try:
-        await users.insert_one(user)
-    except DuplicateKeyError as error:
-        await locks.delete_one({"_id": "initial-admin-registration"})
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists",
-        ) from error
-    except PyMongoError:
-        await locks.delete_one({"_id": "initial-admin-registration"})
-        raise
-    token = create_access_token(user_id, "admin")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="An account with this email already exists") from error
+    token = create_access_token(user_id, "staff", 0)
     return AuthResponse(
         access_token=token,
-        user=UserResponse(id=user_id, name=user["name"], email=email, role="admin"),
+        user=UserResponse(id=user_id, name=user["name"], email=email, role="staff"),
     )
 
 
@@ -101,7 +83,7 @@ async def login(request: LoginRequest) -> AuthResponse:
     if not valid:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
-    token = create_access_token(user["id"], user["role"])
+    token = create_access_token(user["id"], user["role"], user.get("token_version", 0))
     return AuthResponse(
         access_token=token,
         user=UserResponse(

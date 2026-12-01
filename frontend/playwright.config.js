@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
+const backendPython = process.platform === 'win32' ? 'venv/Scripts/python.exe' : 'venv/bin/python'
+
 export default defineConfig({
   testDir: './tests',
   timeout: 90_000,
@@ -13,7 +15,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'py -3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000',
+      command: `${backendPython} -m uvicorn app.main:app --host 127.0.0.1 --port 8000`,
       cwd: '../backend',
       url: 'http://127.0.0.1:8000/api/health',
       reuseExistingServer: true,
