@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://YOUR-BACKEND-HOST.example/api/$1"
+      "destination": "https://smart-face-attendance-system-8k8y.onrender.com/api/$1"
     },
     {
       "source": "/((?!api(?:/.*)?$).*)",
