@@ -59,6 +59,13 @@ class FaceRecognitionTests(unittest.TestCase):
                 asyncio.run(register_face(request, {"id": "owner-1"}))
         self.assertEqual(raised.exception.status_code, 422)
 
+    def test_registration_is_unavailable_when_enrollment_is_disabled(self) -> None:
+        request = FaceImageRequest(student_id="student-1", image_data="valid", consent=True)
+        with patch("app.api.routes.faces.settings", SimpleNamespace(face_enrollment_enabled=False)):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(register_face(request, {"id": "owner-1"}))
+        self.assertEqual(raised.exception.status_code, 503)
+
     def test_face_enrollment_records_consent_timestamp_and_version(self) -> None:
         request = FaceImageRequest(student_id="student-1", image_data="valid", consent=True)
         collection = SimpleNamespace(find_one=AsyncMock(return_value={"id": "student-1"}),

@@ -25,6 +25,11 @@ async def register_face(
     request: FaceImageRequest,
     current_user: dict = Depends(get_current_user),
 ) -> FaceRegistrationResponse:
+    if not settings.face_enrollment_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail="Face enrollment is disabled until private persistent storage is configured",
+        )
     if not request.consent:
         raise HTTPException(status_code=400, detail="Biometric consent is required")
     student = await mongo.database["students"].find_one({"id": request.student_id, "owner_id": current_user["id"]})

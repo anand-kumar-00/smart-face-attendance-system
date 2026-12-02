@@ -14,11 +14,15 @@ This repository does not select a production cloud host or domain. Values contai
 
 1. Choose a Python host that offers TLS, secret environment variables, and persistent private storage. Confirm its volume survives restarts and is not web-served.
 2. Install `backend/requirements.txt`; run from `backend/` with `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-3. Configure `APP_ENV=production`, a random `JWT_SECRET` of at least 32 characters, exact HTTPS `CLIENT_URL` (no trailing slash), Atlas URI/database, and an absolute persistent `FACE_TEMPLATE_DIR`.
+3. Configure `APP_ENV=production`, a random `JWT_SECRET` of at least 32 characters, exact HTTPS `CLIENT_URL` (no trailing slash), Atlas URI/database, and an absolute `FACE_TEMPLATE_DIR`.
 4. Keep `ENABLE_API_DOCS=false`. Set `RATE_LIMIT_LOGIN`, `RATE_LIMIT_SENSITIVE`, `FACE_RETENTION_DAYS`, and `FACE_CONSENT_VERSION` to reviewed values.
 5. Set the host health check to `/api/health`; confirm it reports `database: connected`.
 6. Bootstrap the first admin on the server with `python -m app.cli create-admin --email ADMIN_EMAIL --name 'Administrator'`. Enter the password at the prompt (or inject `ADMIN_PASSWORD` through the secret manager). Add further admins only with `python -m app.cli add-admin --email ADMIN_EMAIL --name 'Name'`.
-7. The service creates the face directory on startup and applies mode 0700 where supported. If storage is ephemeral, templates can disappear at restart and enrollment must be repeated; if storage is public/shared, biometric records may be exposed. Do not enable enrollment without persistent private storage.
+7. The service creates the face directory on startup and applies mode 0700 where supported. Face enrollment is disabled by default in production. Set `ENABLE_FACE_ENROLLMENT=true` only after verifying that `FACE_TEMPLATE_DIR` is a private persistent mount. If storage is ephemeral, templates can disappear at restart; if storage is public/shared, biometric records may be exposed.
+
+### Render Free services
+
+Render Free services do not support persistent disks. Keep `ENABLE_FACE_ENROLLMENT=false` (or unset) on Free and use a temporary, private directory for `FACE_TEMPLATE_DIR`; do not store biometric templates on the service's ephemeral filesystem. A paid compute plan and persistent disk are required before enabling enrollment.
 
 ## 3. Face-template backups
 

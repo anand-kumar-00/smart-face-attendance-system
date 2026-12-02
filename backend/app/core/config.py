@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     app_env: Literal["development", "testing", "production"] = "development"
     api_prefix: str = "/api"
     face_template_dir: Path | None = None
+    enable_face_enrollment: bool | None = None
     enable_api_docs: bool = False
     rate_limit_login: str = "5/minute"
     rate_limit_sensitive: str = "10/minute"
@@ -51,6 +52,12 @@ class Settings(BaseSettings):
     @property
     def resolved_face_template_dir(self) -> Path:
         return self.face_template_dir or BACKEND_DIR / "uploads" / "face_templates"
+
+    @property
+    def face_enrollment_enabled(self) -> bool:
+        if self.enable_face_enrollment is not None:
+            return self.enable_face_enrollment
+        return self.app_env != "production"
 
     @property
     def jwt_signing_secret(self) -> str:

@@ -154,6 +154,26 @@ class AuthenticationTests(unittest.TestCase):
         finally:
             main_module.settings = previous
 
+    def test_face_enrollment_is_disabled_by_default_in_production(self) -> None:
+        production = Settings(
+            app_env="production",
+            mongodb_uri="mongodb+srv://cluster.example.net/app",
+            jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+            client_url="https://attendance.example.org",
+            face_template_dir="/private/face-templates",
+        )
+        self.assertFalse(production.face_enrollment_enabled)
+        self.assertTrue(Settings(app_env="development").face_enrollment_enabled)
+        explicitly_enabled = Settings(
+            app_env="production",
+            enable_face_enrollment=True,
+            mongodb_uri="mongodb+srv://cluster.example.net/app",
+            jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+            client_url="https://attendance.example.org",
+            face_template_dir="/private/face-templates",
+        )
+        self.assertTrue(explicitly_enabled.face_enrollment_enabled)
+
     def test_public_signup_creates_staff_not_an_admin(self) -> None:
         from app.api.auth import register
         from app.schemas.auth import RegisterRequest

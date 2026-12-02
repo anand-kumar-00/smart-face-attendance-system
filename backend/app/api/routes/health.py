@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.core.config import settings
 from app.core.database import mongo
@@ -12,8 +12,10 @@ router = APIRouter(tags=["Health"])
 
 
 @router.get("/health", response_model=HealthResponse, summary="API and database health")
-async def health_check() -> HealthResponse:
+async def health_check(response: Response) -> HealthResponse:
     database_connected = await mongo.ping()
+    if not database_connected:
+        response.status_code = 503
     return HealthResponse(
         status="ok" if database_connected else "degraded",
         app_name=settings.app_name,
