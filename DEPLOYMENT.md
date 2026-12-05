@@ -40,8 +40,8 @@ Run `python -m app.cli reset-admin-password --email ADMIN_EMAIL` on the backend 
 ## 5. Frontend host and DNS — HUMAN ACTION
 
 1. Choose a static host and set the frontend root to `frontend/`, build command to `npm ci && npm run build`, publish directory to `dist`.
-2. Set `SITE_URL` to the final HTTPS origin and `VITE_API_BASE_URL=/api` when using the supplied proxy, or the absolute HTTPS backend `/api` URL otherwise.
-3. The Netlify and Vercel proxy rules target the current Render backend and exclude `/api/*` from the SPA fallback. Keep Netlify access control public for intended users; private Edge Access blocks visitors before they reach the app.
+2. Set `SITE_URL` to the final HTTPS origin and `VITE_API_BASE_URL=/api` when using the supplied proxy, or `https://smart-face-attendance-system-nn4c.onrender.com/api` otherwise.
+3. The Netlify and Vercel proxy rules target `https://smart-face-attendance-system-nn4c.onrender.com` and exclude `/api/*` from the SPA fallback. Keep Netlify access control public for intended users; private Edge Access blocks visitors before they reach the app.
 4. Configure the selected host's custom domain and TLS. Add the DNS records supplied by that host, wait for certificate issuance, then update backend `CLIENT_URL` to the exact origin and restart the backend.
 5. Review the biometric consent text and legal basis in `docs/BIOMETRIC_DATA.md` with counsel/privacy owner before enrollment.
 

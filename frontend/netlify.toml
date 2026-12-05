@@ -4,7 +4,7 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "https://smart-face-attendance-system-8k8y.onrender.com/api/:splat"
+  to = "https://smart-face-attendance-system-nn4c.onrender.com/api/:splat"
   status = 200
   force = true
 
