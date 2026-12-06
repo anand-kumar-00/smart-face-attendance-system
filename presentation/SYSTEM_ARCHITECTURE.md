@@ -4,8 +4,8 @@
 
 - **Frontend:** React 19, React Router, and Vite. Pages and components handle the dashboard, classes, students, attendance, reports, and settings.
 - **Backend:** FastAPI exposes JSON endpoints under `/api`. Pydantic schemas validate request and response data.
-- **Database:** MongoDB stores users, classes, students, and attendance sessions. Records include an `owner_id`; data routes query by the authenticated owner's ID. Attendance session changes and student summary updates use a MongoDB transaction.
-- **Face service:** OpenCV Haar cascade detection and LBPH matching run in the backend. Normalized face crops are stored as private `.npz` files under `FACE_TEMPLATE_DIR`, then loaded to rebuild the matcher when the service starts.
+- **Database:** MongoDB stores users, classes, students, attendance sessions, and face templates. Records include an `owner_id`; data routes query by the authenticated owner's ID. Attendance and biometric enrollment changes use MongoDB transactions.
+- **Face service:** OpenCV Haar cascade detection and LBPH matching run in the backend. Normalized face crops are stored in the protected `face_templates` collection, then loaded to rebuild the in-memory matcher when the service starts.
 - **Rate limiter:** Development can use a process-local limiter. Production requires a shared TLS Redis-compatible service and fails closed if Redis is unavailable.
 
 ## Authentication flow
@@ -22,7 +22,7 @@ In production, the frontend is expected to use a same-origin `/api` proxy so coo
 
 1. A staff user captures an image in the browser and confirms biometric consent.
 2. The frontend sends a JPEG data URL to `/api/faces/register`.
-3. The backend validates the image, confirms the student belongs to that user, requires exactly one detected face, normalizes the crop, and writes the private face template.
+3. The backend validates the image, confirms the student belongs to that user, requires exactly one detected face, normalizes the crop, and transactionally stores the template and consent fields in MongoDB.
 4. During an active attendance session, the browser periodically sends camera frames to `/api/faces/recognize`.
 5. The backend returns detected faces and possible student IDs. The frontend only accepts matches for enrolled students in the selected class roster; accepted matches mark students present.
 6. A staff member can edit roster statuses. Stopping the session saves one MongoDB session with detailed records and totals; unmarked students are saved as absent.
@@ -37,4 +37,4 @@ Typical routes include `/api/auth/*`, `/api/attendance/students`, `/api/attendan
 
 ## Deployment shape described by repository configuration
 
-The repository documents a static frontend host such as Netlify, a FastAPI backend such as Render, MongoDB Atlas for persistent records, a managed Redis-compatible limiter, and persistent private backend storage for face templates. This is the configured target architecture, not proof that the services are currently deployed or connected.
+The repository documents a static frontend host such as Netlify, a FastAPI backend such as Render, MongoDB Atlas for application records and face templates, and a managed Redis-compatible limiter. This is the configured target architecture, not proof that the services are currently deployed or connected.

@@ -1,32 +1,54 @@
-"""Focused tests for face image validation and the no-face recognition path."""
+"""Focused tests for face image validation and MongoDB template persistence."""
 
 import asyncio
 import base64
-import os
-from pathlib import Path
-import stat
-from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import cv2
 import numpy as np
 from fastapi import HTTPException
 
-from app.api.routes.faces import delete_my_biometric_data, register_face, router as faces_router
+from app.api.routes.faces import (
+    delete_face,
+    delete_my_biometric_data,
+    register_face,
+    router as faces_router,
+)
 from app.schemas.faces import FaceImageRequest
-from app.services.face_recognition import FaceInputError, FaceRecognitionService
+from app.services.face_recognition import FACE_SIZE, FaceInputError, FaceRecognitionService
+
+
+class AsyncContext:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return False
+
+
+class FakeSession(AsyncContext):
+    async def start_transaction(self):
+        return AsyncContext()
+
+
+class FakeMongoClient:
+    def start_session(self):
+        return FakeSession()
+
+
+class FakeCursor:
+    def __init__(self, documents):
+        self.documents = documents
+
+    async def to_list(self, length=None):
+        return self.documents
 
 
 class FaceRecognitionTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.storage = TemporaryDirectory()
-        self.service = FaceRecognitionService(Path(self.storage.name))
-
-    def tearDown(self) -> None:
-        self.storage.cleanup()
+        self.service = FaceRecognitionService()
 
     def test_static_biometric_deletion_route_precedes_student_id_route(self) -> None:
         paths = [route.path for route in faces_router.routes]
@@ -37,11 +59,6 @@ class FaceRecognitionTests(unittest.TestCase):
     def test_rejects_malformed_base64(self) -> None:
         with self.assertRaises(FaceInputError):
             self.service.decode_image("not-base64")
-
-    @unittest.skipIf(os.name == "nt", "Windows uses ACLs rather than POSIX mode bits")
-    def test_template_directory_has_private_mode(self) -> None:
-        mode = stat.S_IMODE(Path(self.storage.name).stat().st_mode)
-        self.assertEqual(mode, 0o700)
 
     def test_accepts_line_wrapped_base64(self) -> None:
         image = np.zeros((240, 320, 3), dtype=np.uint8)
@@ -57,9 +74,11 @@ class FaceRecognitionTests(unittest.TestCase):
 
     def test_registration_endpoint_returns_422_for_invalid_image(self) -> None:
         request = FaceImageRequest(student_id="student-1", image_data="not-base64", consent=True)
-        collection = SimpleNamespace(find_one=AsyncMock(return_value={"id": "student-1"}))
-        database = {"students": collection}
-        fake_mongo = SimpleNamespace(database=database)
+        students = SimpleNamespace(
+            find_one=AsyncMock(return_value={"id": "student-1"}),
+            update_one=AsyncMock(),
+        )
+        fake_mongo = SimpleNamespace(database={"students": students})
         with self.assertRaises(HTTPException) as raised:
             with patch("app.api.routes.faces.mongo", fake_mongo):
                 asyncio.run(register_face(request, {"id": "owner-1"}))
@@ -73,34 +92,164 @@ class FaceRecognitionTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 503)
         self.assertIn("ENABLE_FACE_ENROLLMENT=true", raised.exception.detail)
 
-    def test_face_enrollment_records_consent_timestamp_and_version(self) -> None:
-        request = FaceImageRequest(student_id="student-1", image_data="valid", consent=True)
-        collection = SimpleNamespace(find_one=AsyncMock(return_value={"id": "student-1"}),
-                                     update_one=AsyncMock())
-        fake_mongo = SimpleNamespace(database={"students": collection})
-        fake_service = SimpleNamespace(decode_image=Mock(return_value=np.zeros((2, 2, 3))), register=Mock())
-        with patch("app.api.routes.faces.mongo", fake_mongo), \
-             patch("app.api.routes.faces.face_recognition", fake_service):
-            response = asyncio.run(register_face(request, {"id": "owner-1"}))
-        self.assertTrue(response.registered)
-        change = collection.update_one.await_args.args[1]["$set"]
-        self.assertEqual(change["faceConsentVersion"], "2026-12-01")
-        self.assertTrue(change["faceConsentAt"])
+    def test_face_enrollment_persists_template_and_consent(self) -> None:
+        async def exercise():
+            request = FaceImageRequest(student_id="student-1", image_data="valid", consent=True)
+            students = SimpleNamespace(
+                find_one=AsyncMock(return_value={"id": "student-1"}),
+                update_one=AsyncMock(return_value=SimpleNamespace(matched_count=1)),
+            )
+            templates = SimpleNamespace(replace_one=AsyncMock())
+            fake_mongo = SimpleNamespace(
+                database={"students": students, "face_templates": templates},
+                client=FakeMongoClient(),
+            )
+            face = np.full(FACE_SIZE, 127, dtype=np.uint8)
+            fake_service = SimpleNamespace(
+                decode_image=Mock(return_value=np.zeros((2, 2, 3))),
+                extract_template=Mock(return_value=face),
+                set_template=Mock(),
+            )
+            configured_settings = SimpleNamespace(
+                face_enrollment_enabled=True,
+                face_consent_version="2026-12-01",
+            )
+            with patch("app.api.routes.faces.mongo", fake_mongo), \
+                 patch("app.api.routes.faces.face_recognition", fake_service), \
+                 patch("app.api.routes.faces.settings", configured_settings):
+                response = await register_face(request, {"id": "owner-1"})
 
-    def test_owner_deletion_removes_face_files_and_clears_student_consent(self) -> None:
-        cursor = SimpleNamespace(to_list=AsyncMock(return_value=[{"id": "student-1"}]))
-        collection = SimpleNamespace(find=Mock(return_value=cursor), update_many=AsyncMock())
-        fake_mongo = SimpleNamespace(database={"students": collection})
-        fake_service = SimpleNamespace(delete=Mock())
-        with patch("app.api.routes.faces.mongo", fake_mongo), \
-             patch("app.api.routes.faces.face_recognition", fake_service):
-            asyncio.run(delete_my_biometric_data({"id": "owner-1"}))
-        fake_service.delete.assert_called_once_with("student-1")
-        update = collection.update_many.await_args.args[1]
-        self.assertFalse(update["$set"]["faceRegistered"])
-        self.assertIn("faceConsentAt", update["$unset"])
+            self.assertTrue(response.registered)
+            saved_template = templates.replace_one.await_args.args[1]
+            self.assertEqual(saved_template["_id"], "student-1")
+            self.assertEqual(saved_template["owner_id"], "owner-1")
+            self.assertEqual(saved_template["face"], face.tobytes())
+            update = students.update_one.await_args.args[1]["$set"]
+            self.assertEqual(update["faceConsentVersion"], "2026-12-01")
+            self.assertTrue(update["faceConsentAt"])
+            fake_service.set_template.assert_called_once_with("student-1", face)
 
-    def test_face_template_directory_is_not_mounted_as_static_content(self) -> None:
+        asyncio.run(exercise())
+
+    def test_failed_template_write_does_not_update_matcher(self) -> None:
+        async def exercise():
+            request = FaceImageRequest(student_id="student-1", image_data="valid", consent=True)
+            students = SimpleNamespace(
+                find_one=AsyncMock(return_value={"id": "student-1"}),
+                update_one=AsyncMock(),
+            )
+            templates = SimpleNamespace(
+                replace_one=AsyncMock(side_effect=RuntimeError("database unavailable"))
+            )
+            fake_mongo = SimpleNamespace(
+                database={"students": students, "face_templates": templates},
+                client=FakeMongoClient(),
+            )
+            fake_service = SimpleNamespace(
+                decode_image=Mock(return_value=np.zeros((2, 2, 3))),
+                extract_template=Mock(return_value=np.full(FACE_SIZE, 127, dtype=np.uint8)),
+                set_template=Mock(),
+            )
+            with patch("app.api.routes.faces.mongo", fake_mongo), \
+                 patch("app.api.routes.faces.face_recognition", fake_service), \
+                 patch("app.api.routes.faces.settings", SimpleNamespace(
+                     face_enrollment_enabled=True,
+                     face_consent_version="2026-12-01",
+                 )):
+                with self.assertRaisesRegex(RuntimeError, "database unavailable"):
+                    await register_face(request, {"id": "owner-1"})
+
+            students.update_one.assert_not_called()
+            fake_service.set_template.assert_not_called()
+
+        asyncio.run(exercise())
+
+    def test_owner_deletion_removes_database_templates_and_clears_consent(self) -> None:
+        async def exercise():
+            owner_filter = {"owner_id": "owner-1"}
+            students = SimpleNamespace(update_many=AsyncMock())
+            templates = SimpleNamespace(
+                find=Mock(return_value=FakeCursor([{"student_id": "student-1"}])),
+                delete_many=AsyncMock(),
+            )
+            fake_mongo = SimpleNamespace(
+                database={"students": students, "face_templates": templates},
+                client=FakeMongoClient(),
+            )
+            fake_service = SimpleNamespace(delete=Mock())
+            with patch("app.api.routes.faces.mongo", fake_mongo), \
+                 patch("app.api.routes.faces.face_recognition", fake_service):
+                await delete_my_biometric_data({"id": "owner-1"})
+
+            templates.delete_many.assert_awaited_once_with(owner_filter, session=unittest.mock.ANY)
+            update = students.update_many.await_args.args[1]
+            self.assertFalse(update["$set"]["faceRegistered"])
+            self.assertIn("faceConsentAt", update["$unset"])
+            fake_service.delete.assert_called_once_with("student-1")
+
+        asyncio.run(exercise())
+
+    def test_single_face_deletion_removes_template_and_consent(self) -> None:
+        async def exercise():
+            students = SimpleNamespace(
+                find_one=AsyncMock(return_value={"id": "student-1"}),
+                update_one=AsyncMock(),
+            )
+            templates = SimpleNamespace(delete_one=AsyncMock())
+            fake_mongo = SimpleNamespace(
+                database={"students": students, "face_templates": templates},
+                client=FakeMongoClient(),
+            )
+            fake_service = SimpleNamespace(delete=Mock())
+            with patch("app.api.routes.faces.mongo", fake_mongo), \
+                 patch("app.api.routes.faces.face_recognition", fake_service):
+                await delete_face("student-1", {"id": "owner-1"})
+
+            templates.delete_one.assert_awaited_once()
+            update = students.update_one.await_args.args[1]
+            self.assertFalse(update["$set"]["faceRegistered"])
+            self.assertIn("faceConsentVersion", update["$unset"])
+            fake_service.delete.assert_called_once_with("student-1")
+
+        asyncio.run(exercise())
+
+    def test_application_startup_loads_mongodb_templates_into_matcher(self) -> None:
+        import app.main as main_module
+
+        documents = [{
+            "student_id": "student-1",
+            "owner_id": "owner-1",
+            "face": np.zeros(FACE_SIZE, dtype=np.uint8).tobytes(),
+        }]
+        students = SimpleNamespace(
+            find=Mock(return_value=FakeCursor([
+                {"id": "student-1"},
+                {"id": "old-template-student"},
+            ])),
+            update_many=AsyncMock(),
+        )
+        collection = SimpleNamespace(
+            create_index=AsyncMock(),
+            find=Mock(return_value=FakeCursor(documents)),
+        )
+        fake_service = SimpleNamespace(load_templates=Mock())
+        with patch(
+            "app.main.mongo",
+            SimpleNamespace(database={"face_templates": collection, "students": students}),
+        ), patch("app.main.face_recognition", fake_service):
+            asyncio.run(main_module._load_face_templates())
+
+        self.assertEqual(collection.create_index.await_count, 2)
+        fake_service.load_templates.assert_called_once_with(documents)
+        students.update_many.assert_awaited_once_with(
+            {"id": {"$in": ["old-template-student"]}, "faceRegistered": True},
+            {"$set": {"faceRegistered": False}, "$unset": {
+                "faceConsentAt": "",
+                "faceConsentVersion": "",
+            }},
+        )
+
+    def test_face_templates_are_not_mounted_as_static_content(self) -> None:
         from app.main import app
         from starlette.routing import Mount
 
@@ -118,37 +267,40 @@ class FaceRecognitionTests(unittest.TestCase):
     def test_registration_requires_exactly_one_face(self) -> None:
         image = np.zeros((240, 320, 3), dtype=np.uint8)
         with self.assertRaises(FaceInputError):
-            self.service.register("student-1", image)
+            self.service.extract_template(image)
 
     def test_registered_face_can_be_matched_and_deleted(self) -> None:
         image = np.full((240, 320, 3), 127, dtype=np.uint8)
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         with patch.object(self.service, "_find_faces", return_value=(gray, [(20, 20, 160, 160)])):
-            self.service.register("student-1", image)
+            face = self.service.extract_template(image)
+            self.service.set_template("student-1", face)
             self.assertEqual(self.service.recognize(image)[0].student_id, "student-1")
             self.service.delete("student-1")
             self.assertIsNone(self.service.recognize(image)[0].student_id)
 
-    def test_registered_face_is_restored_after_service_restart(self) -> None:
+    def test_templates_loaded_from_mongodb_restore_matcher_after_restart(self) -> None:
         image = np.full((240, 320, 3), 127, dtype=np.uint8)
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         with patch.object(self.service, "_find_faces", return_value=(gray, [(20, 20, 160, 160)])):
-            self.service.register("student-1", image)
+            face = self.service.extract_template(image)
 
-        restored = FaceRecognitionService(Path(self.storage.name))
+        restored = FaceRecognitionService()
+        restored.load_templates([{
+            "student_id": "student-1",
+            "owner_id": "owner-1",
+            "face": face.tobytes(),
+        }])
         with patch.object(restored, "_find_faces", return_value=(gray, [(20, 20, 160, 160)])):
             self.assertEqual(restored.recognize(image)[0].student_id, "student-1")
 
-    def test_deleting_face_removes_persisted_template(self) -> None:
-        image = np.full((240, 320, 3), 127, dtype=np.uint8)
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        with patch.object(self.service, "_find_faces", return_value=(gray, [(20, 20, 160, 160)])):
-            self.service.register("student-1", image)
-        self.service.delete("student-1")
-
-        restored = FaceRecognitionService(Path(self.storage.name))
-        with patch.object(restored, "_find_faces", return_value=(gray, [(20, 20, 160, 160)])):
-            self.assertIsNone(restored.recognize(image)[0].student_id)
+    def test_invalid_mongodb_template_fails_startup_load(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "invalid face template"):
+            self.service.load_templates([{
+                "student_id": "student-1",
+                "owner_id": "owner-1",
+                "face": b"invalid",
+            }])
 
 
 if __name__ == "__main__":

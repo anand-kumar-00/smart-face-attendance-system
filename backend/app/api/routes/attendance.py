@@ -324,14 +324,20 @@ async def delete_student(
     current_user: dict = Depends(get_current_user),
 ) -> None:
     student_filter = {**_owner_filter(current_user), "id": student_id}
-    student = await mongo.database["students"].find_one(student_filter)
-    if student is None:
-        raise HTTPException(status_code=404, detail="Student not found")
-    if student.get("faceRegistered"):
-        face_recognition.delete(student_id)
-    result = await mongo.database["students"].delete_one(student_filter)
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Student not found")
+    database = mongo.database
+    async with mongo.client.start_session() as db_session:
+        async with await db_session.start_transaction():
+            student = await database["students"].find_one(student_filter, session=db_session)
+            if student is None:
+                raise HTTPException(status_code=404, detail="Student not found")
+            await database["face_templates"].delete_one(
+                {"_id": student_id, "owner_id": current_user["id"]},
+                session=db_session,
+            )
+            result = await database["students"].delete_one(student_filter, session=db_session)
+            if result.deleted_count == 0:
+                raise HTTPException(status_code=404, detail="Student not found")
+    face_recognition.delete(student_id)
 
 
 @router.get("/classes", response_model=list[ClassResponse])

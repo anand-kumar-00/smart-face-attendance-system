@@ -24,7 +24,7 @@ None confirmed in the repository checks performed.
 - **Fixed: Windows Playwright backend launch.** The backend interpreter path now uses Windows separators. The suite proceeds to the expected missing-Mongo startup limitation.
 - **Face recognition has no liveness detection.** LBPH may make false matches and does not prevent photo spoofing. Human review is needed.
 - **Admin and staff do not have separate application permissions.** Both roles can use the same protected API operations; the configured admin is not a distinct management console.
-- **Face templates depend on private persistent disk storage.** They are not in MongoDB, so ephemeral filesystem loss requires re-enrollment.
+- **Face templates are sensitive MongoDB records.** Protect database access and backups, and enforce the approved retention and consent policies.
 
 ### LOW
 

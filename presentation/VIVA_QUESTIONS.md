@@ -99,7 +99,7 @@
     MongoDB transactions need a deployment configured to support them, such as a replica set. The documented target is MongoDB Atlas.
 
 31. **Where are face templates stored?**\
-    They are private `.npz` files in the backend's configured `FACE_TEMPLATE_DIR`; they are separate from MongoDB application records.
+    They are normalized grayscale crops in MongoDB's protected `face_templates` collection. The backend loads them into its in-memory matcher at startup.
 
 ## Authentication and security
 
@@ -168,7 +168,7 @@
     It lets the browser call `/api` on the frontend origin while the host forwards the request to FastAPI. This works with the cookie-authentication setup.
 
 52. **Why must face storage be persistent?**\
-    The face templates are files on the backend. If a host deletes its local files during restart or deployment, those templates disappear and students need to be enrolled again.
+    The matcher is rebuilt from templates stored in MongoDB when the backend starts, so the database and its protected backups must retain the records. The application host does not need a persistent local disk for templates.
 
 53. **What is a safe demo account?**\
     A dedicated test account with fictional records and no real student data. Credentials should be private and removed or rotated after the demonstration.

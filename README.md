@@ -69,11 +69,12 @@ FastAPI backend**.
 ## Environment
 
 Backend variables are defined in `backend/.env.example`. Configure `MONGODB_URI`,
-`MONGODB_DATABASE`, `JWT_SECRET`, `FACE_TEMPLATE_DIR`, and the exact HTTPS
-frontend origin in `CLIENT_URL` for production. Production mode also requires
+`MONGODB_DATABASE`, `JWT_SECRET`, and the exact HTTPS frontend origin in
+`CLIENT_URL` for production. Production mode also requires
 `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 Set `ENABLE_FACE_ENROLLMENT=true` on the backend host to enable face enrollment,
-after confirming `FACE_TEMPLATE_DIR` is private.
+only after confirming MongoDB access controls, protected backups, consent, and
+the approved retention policy.
 `CORS_ORIGINS` is used only outside production. Frontend variables are defined
 in `frontend/.env.example`.
 
@@ -105,9 +106,10 @@ requests. The frontend never stores the JWT in localStorage or sessionStorage.
 
 Public signup creates staff accounts only; it never grants admin privileges.
 All user, student, class, and attendance records are persisted in MongoDB.
-Face templates remain in `FACE_TEMPLATE_DIR` (default:
-`backend/uploads/face_templates`) on the local filesystem and contain sensitive
-biometric-derived data; they are not stored in RAM.
+Face templates are stored as sensitive biometric-derived data in MongoDB's
+`face_templates` collection and loaded into the in-memory matcher at startup.
+Include this collection in protected database backups and apply the retention
+policy documented in [BIOMETRIC_DATA.md](docs/BIOMETRIC_DATA.md).
 
 The sitemap and robots file use a build-time `SITE_URL` placeholder. Set it to
 the actual HTTPS domain before

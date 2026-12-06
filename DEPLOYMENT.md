@@ -45,12 +45,12 @@ password hash. Public signup creates staff accounts only.
 The admin CLI cannot create or reset users directly. Configure the initial
 admin before startup; the backend synchronizes that account in MongoDB.
 
-## 4. Local storage and biometric files
+## 4. Database and biometric storage
 
 Application records persist in MongoDB and should be covered by Atlas backup
-and restore procedures. Face templates remain in
-`backend/uploads/face_templates` by default. They are sensitive
-biometric-derived data; protect that directory and review consent and retention
+and restore procedures. Face templates are sensitive biometric-derived data
+stored in the MongoDB `face_templates` collection. Restrict database access,
+include this collection in protected backups, and review consent and retention
 requirements before enabling face enrollment.
 
 ## 5. Deploy the MongoDB backend with the frontend
@@ -68,7 +68,6 @@ On the backend host, configure:
 - `JWT_SECRET` with at least 32 random characters
 - `CLIENT_URL` as the exact HTTPS frontend origin
 - `ADMIN_EMAIL`, `ADMIN_NAME`, and `ADMIN_PASSWORD`
-- `FACE_TEMPLATE_DIR` as an absolute private directory on the backend host
 - `ENABLE_FACE_ENROLLMENT=true` to allow student face enrollment
 - `RATE_LIMIT_REDIS_URL` as a TLS `rediss://` URL stored in the host's secret manager
 - `RATE_LIMIT_LOGIN` and `RATE_LIMIT_SENSITIVE` as count/period values
@@ -98,9 +97,14 @@ Do not commit either secret or print them in startup logs.
 
 The current backend release must be deployed for these settings to take effect.
 Use the normal platform worker and replica configuration; all workers share the
-MongoDB database. Face templates are files in `FACE_TEMPLATE_DIR`; if the host
-storage is ephemeral, templates disappear on restart even though database
-records remain. Re-enroll students if templates are lost.
+MongoDB database. At startup each worker loads the normalized face templates
+from the `face_templates` collection into its in-memory matcher. Face data
+therefore survives backend restarts without a persistent application disk.
+The deployment does not import old filesystem templates. On startup, students
+marked registered without a MongoDB template are reset to unregistered and
+their old consent markers are cleared; obtain consent and enroll them again.
+Keep `ENABLE_FACE_ENROLLMENT` disabled until this backend release is deployed
+and MongoDB persistence and backups have been verified.
 
 ## 6. Verification
 
@@ -118,12 +122,10 @@ Create a Render **Web Service** from this repository with:
 - Health check path: `/api/health`
 
 Set the production environment variables listed above in the Render dashboard;
-do not put credentials in this repository. Set `FACE_TEMPLATE_DIR=/var/data/face_templates`
-and attach a persistent disk mounted at `/var/data` before enabling face
-enrollment. Render's default filesystem is ephemeral, and persistent disks are
-available only to paid services. Without the disk, face templates disappear on
-restart or deploy. A disk-backed service also has deployment and scaling
-limitations; confirm those fit the service's availability requirements.
+do not put credentials in this repository. Face templates are persisted in
+MongoDB Atlas, so no Render persistent disk is required. Before enabling
+enrollment, verify database access controls, backups, and the approved consent
+and retention policies.
 
 ## 8. Netlify frontend configuration
 
@@ -166,8 +168,9 @@ deployed or verified through the public frontend.
   work from the deployed Netlify origin.
 - [ ] Create a class, student, and attendance session; verify the matching
   documents in MongoDB Atlas and confirm they remain after a backend restart.
-- [ ] Enroll a consenting student, verify template files are under the mounted
-  private disk path, restart Render, and verify recognition still works.
+- [ ] Enroll a consenting student, verify a template exists in the protected
+  `face_templates` collection, restart the backend, and verify recognition
+  still works.
 - [ ] Verify CORS and the Netlify `/api/*` proxy from the production origin.
 - [ ] Verify the session cookie has Secure, HttpOnly, SameSite=Lax, and Path=/api;
   verify the CSRF cookie is Secure and the browser sends `X-CSRF-Token` on writes.

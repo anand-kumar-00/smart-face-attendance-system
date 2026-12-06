@@ -6,7 +6,7 @@
 - [ ] Confirm backend `/api/health` returns HTTP 200 and `database: connected`.
 - [ ] Sign in and reload a protected page to confirm the session survives refresh.
 - [ ] Confirm the account owns at least one class and one student.
-- [ ] Confirm face enrollment is enabled, consent is recorded, and the backend template directory is persistent and private.
+- [ ] Confirm face enrollment is enabled, consent is recorded, MongoDB access is restricted, and template backups and retention are configured.
 - [ ] Ask the test participant for consent; test camera permission and lighting in the same room/device.
 - [ ] Run through attendance, save, history/report, and logout once before presenting.
 - [ ] Deploy the current backend to the verified Render service, then confirm `/api/auth/csrf` returns HTTP 200. Its health endpoint currently reports MongoDB connected, but its CSRF route currently returns 404.

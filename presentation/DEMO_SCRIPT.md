@@ -19,7 +19,7 @@ Use an authorized test participant and a test account. Ask the participant for p
 
 ### 0:40–1:15 — Explain the design
 
-**Say:** “The browser is built with React. It sends API requests to a FastAPI backend. MongoDB stores application records. OpenCV detects and compares faces using a Haar cascade and LBPH. The face template files stay on the backend's private storage.”
+**Say:** “The browser is built with React. It sends API requests to a FastAPI backend. MongoDB stores application records and protected face templates. OpenCV detects and compares faces using a Haar cascade and LBPH.”
 
 ### 1:15–1:50 — Sign in and dashboard
 
@@ -62,7 +62,7 @@ Use an authorized test participant and a test account. Ask the participant for p
 
 ### 5:45–6:10 — Close
 
-**Say:** “The system reduces repetitive attendance work while keeping staff review in the loop. Current limitations include recognition errors, no liveness detection, and the need for private persistent storage for face templates.”
+**Say:** “The system reduces repetitive attendance work while keeping staff review in the loop. Current limitations include recognition errors, no liveness detection, and the need to protect biometric data and backups.”
 
 ## Honest fallback plan
 

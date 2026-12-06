@@ -229,7 +229,6 @@ class RateLimitConfigurationTests(unittest.TestCase):
             admin_email="admin@example.org",
             admin_password="Long-enough-admin-password!",
             client_url="https://attendance.example.org",
-            face_template_dir="/private/face-templates",
             rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
         )
         self.assertTrue(configured.rate_limit_redis_url.startswith("rediss://"))

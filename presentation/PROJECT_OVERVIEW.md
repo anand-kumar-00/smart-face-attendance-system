@@ -10,7 +10,7 @@ Manual roll calls take class time and require attendance to be copied into recor
 
 ## Proposed solution
 
-The application combines a React browser interface with a FastAPI backend. The backend stores accounts and attendance data in MongoDB. It uses OpenCV's Haar cascade to find faces and LBPH to compare a captured face against private, locally stored face templates. The application sends a recognition result to the attendance page, where a staff member can review the roster before saving the session.
+The application combines a React browser interface with a FastAPI backend. The backend stores accounts, attendance data, and normalized face templates in MongoDB. It uses OpenCV's Haar cascade to find faces and LBPH to compare a captured face against templates loaded into a private in-memory matcher. The application sends a recognition result to the attendance page, where a staff member can review the roster before saving the session.
 
 ## Objectives
 

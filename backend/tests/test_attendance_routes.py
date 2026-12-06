@@ -7,7 +7,14 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app.api.routes.attendance import create_session, delete_class, delete_session, update_session, update_student
+from app.api.routes.attendance import (
+    create_session,
+    delete_class,
+    delete_session,
+    delete_student,
+    update_session,
+    update_student,
+)
 from app.schemas.attendance import SessionCreate, SessionUpdate, StudentUpdate
 
 
@@ -175,6 +182,12 @@ class AttendanceSessionRouteTests(unittest.TestCase):
             "classes": FakeCollection([CLASS, {"owner_id": OWNER["id"], "id": "class-2"}]),
             "students": self.students,
             "sessions": self.sessions,
+            "face_templates": FakeCollection([{
+                "_id": "student-1",
+                "student_id": "student-1",
+                "owner_id": OWNER["id"],
+                "face": b"template",
+            }]),
         })
         self.mongo = SimpleNamespace(
             database=self.database,
@@ -206,6 +219,14 @@ class AttendanceSessionRouteTests(unittest.TestCase):
             asyncio.run(delete_class(CLASS["id"], OWNER))
         self.assertEqual(raised.exception.status_code, 409)
         self.assertIn(CLASS["id"], [item["id"] for item in self.database["classes"].documents])
+
+    def test_deleting_student_also_deletes_template_and_updates_matcher(self):
+        with patch("app.api.routes.attendance.face_recognition") as recognizer:
+            asyncio.run(delete_student("student-1", OWNER))
+
+        self.assertEqual(self.students.documents, [student("student-2")])
+        self.assertEqual(self.database["face_templates"].documents, [])
+        recognizer.delete.assert_called_once_with("student-1")
 
     def test_edit_session_recalculates_affected_summaries(self):
         created = self.create([{"studentId": "student-1", "status": "present"}])

@@ -97,7 +97,6 @@ class AuthenticationTests(unittest.TestCase):
             admin_email="admin@example.org",
             admin_password="Long-enough-admin-password!",
             client_url="https://attendance.example.org",
-            face_template_dir="/private/face-templates",
             mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
             rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
         )
@@ -113,7 +112,6 @@ class AuthenticationTests(unittest.TestCase):
                 admin_email="admin@example.org",
                 admin_password="Long-enough-admin-password!",
                 client_url="*",
-                face_template_dir="/private/face-templates",
                 mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
                 rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
             )
@@ -124,7 +122,6 @@ class AuthenticationTests(unittest.TestCase):
                 admin_email="admin@example.org",
                 admin_password="Long-enough-admin-password!",
                 client_url="https://attendance.example.org/path",
-                face_template_dir="/private/face-templates",
                 mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
                 rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
             )
@@ -133,7 +130,6 @@ class AuthenticationTests(unittest.TestCase):
             Settings(
                 app_env="production",
                 client_url="https://attendance.example.org",
-                face_template_dir="/private/face-templates",
                 mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
                 rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
             )
@@ -144,7 +140,6 @@ class AuthenticationTests(unittest.TestCase):
                 admin_email="admin@example.org",
                 admin_password="Long-enough-admin-password!",
                 client_url="https://attendance.example.org",
-                face_template_dir="/private/face-templates",
                 mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
                 rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
             )
@@ -159,14 +154,13 @@ class AuthenticationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "JWT_ACCESS_TOKEN_MINUTES"):
             Settings(app_env="testing", jwt_access_token_minutes=0)
 
-    def test_production_configuration_requires_https_origin_no_trailing_slash_and_face_dir(self) -> None:
+    def test_production_configuration_requires_https_origin_no_trailing_slash_and_mongodb(self) -> None:
         base = {
             "app_env": "production",
             "jwt_secret": "a-random-production-secret-longer-than-thirty-two-characters",
             "admin_email": "admin@example.org",
             "admin_password": "Long-enough-admin-password!",
             "client_url": "https://attendance.example.org",
-            "face_template_dir": "/private/face-templates",
             "mongodb_uri": "mongodb+srv://test:test@example.mongodb.net/",
             "rate_limit_redis_url": "rediss://user:password@redis.example.org:6380/0",
         }
@@ -179,7 +173,6 @@ class AuthenticationTests(unittest.TestCase):
                            ("jwt_secret", "placeholder-secret-value-that-is-long-enough"),
                            ("admin_email", None),
                            ("admin_password", "short"),
-                           ("face_template_dir", None),
                            ("mongodb_uri", None),
                            ("rate_limit_redis_url", None),
                            ("rate_limit_redis_url", "redis://redis.example.org:6379/0")):
@@ -195,7 +188,7 @@ class AuthenticationTests(unittest.TestCase):
                 app_env="production",
                 jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
                 admin_email="admin@example.org", admin_password="Long-enough-admin-password!",
-                client_url="https://attendance.example.org", face_template_dir="/private/face-templates",
+                client_url="https://attendance.example.org",
                 mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
                 rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
             )
@@ -213,7 +206,6 @@ class AuthenticationTests(unittest.TestCase):
             admin_email="admin@example.org",
             admin_password="Long-enough-admin-password!",
             client_url="https://attendance.example.org",
-            face_template_dir="/private/face-templates",
             mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
             rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
         )
@@ -226,7 +218,6 @@ class AuthenticationTests(unittest.TestCase):
             admin_email="admin@example.org",
             admin_password="Long-enough-admin-password!",
             client_url="https://attendance.example.org",
-            face_template_dir="/private/face-templates",
             mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
             rate_limit_redis_url="rediss://user:password@redis.example.org:6380/0",
         )

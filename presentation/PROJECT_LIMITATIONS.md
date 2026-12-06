@@ -5,12 +5,12 @@
 - Face matching uses OpenCV Haar detection and LBPH, a classical computer-vision method. It is sensitive to lighting, pose, camera quality, and enrollment image quality; a wrong match is possible.
 - There is no liveness or anti-spoofing detection. A face result is assistance, not proof of presence. Staff should review results.
 - Enrollment accepts one detected face per submitted image and stores a normalized crop template. The project does not claim calibrated confidence or identity assurance.
-- Face templates are files on backend storage, separate from MongoDB. A non-persistent host filesystem can lose them on restart or deploy. The private directory needs access controls, backup, and an approved retention policy.
+- Face templates are sensitive MongoDB records loaded into the in-memory matcher at startup. Database access, backups, consent, and retention need appropriate controls.
 - The frontend checks schedules while the Attendance page remains open. It is not a background scheduler when the browser is closed.
 - Public signup creates staff accounts. A configured administrator is created on backend startup, but staff and admin currently receive the same application API permissions and there is no distinct admin UI.
 - Deleting a student removes the student profile and face template, while saved attendance session records remain as historical records. A class with attendance history is now protected from deletion to avoid orphaning those records.
 - MongoDB transactions require a deployment that supports transactions. Atlas is the documented target; a standalone local MongoDB setup may not support this session workflow.
-- Production expects a same-origin `/api` proxy, an exact HTTPS `CLIENT_URL`, TLS Redis, MongoDB, and private persistent face storage.
+- Production expects a same-origin `/api` proxy, an exact HTTPS `CLIENT_URL`, TLS Redis, and protected MongoDB storage for application data and face templates.
 
 ## Verification performed on 2026-12-06
 
@@ -27,7 +27,7 @@
 
 - Live login, CRUD persistence, attendance writes, face enrollment/matching, and report retrieval against the actual deployed services.
 - Production cookie/proxy behavior between the real frontend and backend domains.
-- Redis connectivity, multi-worker rate-limit behavior, MongoDB backups, and persistent face-template storage on the selected host.
+- Redis connectivity, multi-worker rate-limit behavior, MongoDB backups, and face-template persistence across a real backend restart.
 - Browser E2E flow after providing the required local MongoDB configuration.
 - The production `SITE_URL`, deployed secret configuration, and test/admin accounts have not been supplied or verified.
 - Biometric consent and retention rules need review for the jurisdiction and institution.

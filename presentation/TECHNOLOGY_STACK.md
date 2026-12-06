@@ -18,6 +18,6 @@
 | Redis-compatible service | Shared rate limits in production | Shares login and face endpoint limits across backend workers. Local development can use an in-process limiter. |
 | Playwright | Browser end-to-end tests | Exercises auth, protected routes, class UI, and layout checks when services are configured. |
 | Netlify / Vercel configuration | Static hosting and API proxy examples | Supplies same-origin `/api` proxy and SPA fallback rules. |
-| Render configuration guide | Backend hosting example | Documents a FastAPI web service and private persistent storage. |
+| Render configuration guide | Backend hosting example | Documents a FastAPI web service using MongoDB for application and face-template storage. |
 
 MongoDB, Redis, and the hosting providers are configuration targets. Their presence in the repository does not mean the corresponding remote service was reachable during this review.

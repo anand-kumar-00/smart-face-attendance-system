@@ -14,6 +14,7 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.database import mongo
 from app.api.routes.attendance import ensure_indexes
+from app.services.face_recognition import face_recognition
 from app.middleware.csrf import csrf_protection
 from app.middleware.rate_limit import SensitiveRateLimitMiddleware, rate_limiter
 
@@ -50,19 +51,42 @@ async def _bootstrap_configured_admin() -> None:
     logging.getLogger(__name__).info("Bootstrapped configured MongoDB administrator")
 
 
+async def _load_face_templates() -> None:
+    templates = mongo.database["face_templates"]
+    await templates.create_index("owner_id", name="face_templates_owner_id")
+    await templates.create_index("created_at", name="face_templates_created_at")
+    documents = await templates.find(
+        {},
+        {"student_id": 1, "owner_id": 1, "face": 1},
+    ).to_list(length=None)
+    face_recognition.load_templates(documents)
+    template_student_ids = {template["student_id"] for template in documents}
+    registered_students = await mongo.database["students"].find(
+        {"faceRegistered": True},
+        {"id": 1},
+    ).to_list(length=None)
+    stale_student_ids = [
+        student["id"]
+        for student in registered_students
+        if student["id"] not in template_student_ids
+    ]
+    if stale_student_ids:
+        await mongo.database["students"].update_many(
+            {"id": {"$in": stale_student_ids}, "faceRegistered": True},
+            {"$set": {"faceRegistered": False}, "$unset": {
+                "faceConsentAt": "",
+                "faceConsentVersion": "",
+            }},
+        )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    template_dir = settings.resolved_face_template_dir
-    template_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        template_dir.chmod(0o700)
-    except OSError:
-        # Windows deployment permissions are controlled by filesystem ACLs.
-        pass
     await mongo.connect()
     try:
         await rate_limiter.connect()
         await ensure_indexes()
+        await _load_face_templates()
         await _bootstrap_configured_admin()
         yield
     finally:

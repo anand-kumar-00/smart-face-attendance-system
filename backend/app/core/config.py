@@ -26,7 +26,6 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     app_env: Literal["development", "testing", "production"] = "development"
     api_prefix: str = "/api"
-    face_template_dir: Path | None = None
     enable_face_enrollment: bool | None = None
     enable_api_docs: bool = False
     rate_limit_login: str = "5/minute"
@@ -55,10 +54,6 @@ class Settings(BaseSettings):
         combined = f"{self.cors_origins},{self.client_url}"
         origins = [origin.strip().rstrip("/") for origin in combined.split(",") if origin.strip()]
         return list(dict.fromkeys(origins))
-
-    @property
-    def resolved_face_template_dir(self) -> Path:
-        return self.face_template_dir or BACKEND_DIR / "uploads" / "face_templates"
 
     @property
     def face_enrollment_enabled(self) -> bool:
@@ -166,8 +161,6 @@ class Settings(BaseSettings):
             if (parsed.scheme != "https" or not parsed.netloc or not parsed.hostname or parsed.path or parsed.query
                     or parsed.fragment or parsed.username or parsed.password or "*" in self.client_url):
                 raise ValueError("Production CLIENT_URL must be one explicit HTTPS origin with no trailing slash")
-            if self.face_template_dir is None:
-                raise ValueError("FACE_TEMPLATE_DIR must be explicitly configured in production")
         return self
 
 
