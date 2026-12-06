@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth'
+import useToast from '../../hooks/useToast'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -24,6 +25,7 @@ const NAV_ITEMS = [
 export default function Sidebar({ isOpen, onClose }) {
   const { signOut } = useAuth()
   const navigate = useNavigate()
+  const toast = useToast()
   const openClass = isOpen ? ' is-open' : ''
 
   return (
@@ -61,8 +63,13 @@ export default function Sidebar({ isOpen, onClose }) {
           <button
             type="button"
             className="sidebar__link"
-            onClick={() => {
-              signOut()
+            onClick={async () => {
+              try {
+                await signOut()
+              } catch {
+                toast.error('Unable to sign out. Check your connection and try again.')
+                return
+              }
               navigate('/login', { replace: true })
             }}
           >

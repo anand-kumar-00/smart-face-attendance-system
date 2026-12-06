@@ -162,7 +162,7 @@ export default function Students() {
       {studentToDelete && (
         <ConfirmDialog
           title="Delete student"
-          message={`Remove ${studentToDelete.name}? Their attendance history and face template will also be deleted. This cannot be undone.`}
+          message={`Remove ${studentToDelete.name}? Their student profile and face template will be deleted. Saved session records remain in attendance history, but will no longer be linked to this student profile. This cannot be undone.`}
           onConfirm={handleConfirmDelete}
           onCancel={() => setStudentToDelete(null)}
         />

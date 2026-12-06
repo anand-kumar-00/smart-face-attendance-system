@@ -7,16 +7,15 @@ sessions, face enrollment, reports, and CSV exports.
 
 - Frontend: React 19, Vite, React Router, Axios, Lucide
 - Backend: Python, FastAPI, Pydantic
-- Data storage: process-local RAM (volatile; not MongoDB)
+- Data storage: MongoDB Atlas (persistent)
 - Face recognition: OpenCV LBPH and Haar cascades
 - Authentication: bcrypt password hashing and signed JWT access tokens
 
 ## Local development
 
-Requirements: Node.js 20+ and Python 3.11+. The backend needs no database server.
-Application records live in the backend process's RAM and are lost whenever it
-stops or restarts. Keep the backend running on this PC; a separately hosted
-frontend or backend cannot share this PC's RAM.
+Requirements: Node.js 20+, Python 3.11+, and a MongoDB Atlas cluster.
+Application records are stored in MongoDB; configure `MONGODB_URI` and
+`MONGODB_DATABASE` in `backend/.env`.
 
 Backend:
 
@@ -60,17 +59,19 @@ npm ci
 ```
 
 Live mode uses hash routing and connects to
-`http://127.0.0.1:8000/api`, which VS Code forwards to the backend in
-Codespaces.
+`http://localhost:8000/api`, which VS Code forwards to the backend in
+Codespaces. Keeping the frontend and API on the same hostname lets the local
+SameSite=Lax cookie work across their different ports.
 Override `VITE_API_BASE_URL` in `frontend/.env.live.local` if needed. If
 automatic tasks are not running, run **Tasks: Run Task** and select **Start
 FastAPI backend**.
 
 ## Environment
 
-Backend variables are defined in `backend/.env.example`. Configure `JWT_SECRET`,
-`FACE_TEMPLATE_DIR`, and the exact HTTPS frontend origin in `CLIENT_URL` for
-production. Production mode also requires `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+Backend variables are defined in `backend/.env.example`. Configure `MONGODB_URI`,
+`MONGODB_DATABASE`, `JWT_SECRET`, `FACE_TEMPLATE_DIR`, and the exact HTTPS
+frontend origin in `CLIENT_URL` for production. Production mode also requires
+`ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 Set `ENABLE_FACE_ENROLLMENT=true` on the backend host to enable face enrollment,
 after confirming `FACE_TEMPLATE_DIR` is private.
 `CORS_ORIGINS` is used only outside production. Frontend variables are defined
@@ -91,17 +92,20 @@ npm run build
 ```
 
 The static `frontend/dist` directory can be served by a static host or a reverse
-proxy. Vercel and Netlify fallback configuration is included. Configure an API
-reverse proxy to route `/api/*` to FastAPI when using a same-origin API, or set
-`VITE_API_BASE_URL` to the HTTPS API origin when frontend and backend are hosted
-separately. The backend should be served over HTTPS behind a reverse proxy or
-platform process manager. This application uses process-local RAM, so multiple
-backend workers have separate data and restarting a worker clears its records.
-Do not use this configuration for a hosted multi-worker deployment.
+proxy. Vercel and Netlify fallback configuration is included. Production must
+route the same-origin `/api/*` path to FastAPI for browser cookie authentication;
+production builds reject an absolute API URL. The backend should be served over
+HTTPS behind a reverse proxy or platform process manager. MongoDB provides
+shared persistent application data for multiple backend workers.
+
+Browser authentication uses an HttpOnly, Secure-in-production, SameSite=Lax
+session cookie with a matching signed double-submit CSRF token for write
+requests. The frontend never stores the JWT in localStorage or sessionStorage.
+`CLIENT_URL` remains the exact frontend origin for credentialed CORS.
 
 Public signup creates staff accounts only; it never grants admin privileges.
-All user, student, class, and attendance records are volatile and are not backed
-up. Face templates remain in `FACE_TEMPLATE_DIR` (default:
+All user, student, class, and attendance records are persisted in MongoDB.
+Face templates remain in `FACE_TEMPLATE_DIR` (default:
 `backend/uploads/face_templates`) on the local filesystem and contain sensitive
 biometric-derived data; they are not stored in RAM.
 
@@ -120,14 +124,19 @@ recognition results manually.
 
 ```powershell
 cd backend
-python -m unittest discover -s tests -v
+py -3.11 -m pytest -v
+py -3.11 -m compileall -q app tests
+py -3.11 -m pip check
 
 cd ..\frontend
+npm ci
+$env:SITE_URL = "https://your-real-site.example"
 npm run build
-npm audit
 npm run test:e2e
 ```
 
-Playwright tests cover protected routing, class CRUD, console errors, horizontal
-overflow, and all nine requested viewport sizes. The HTML report and screenshots
-are generated under `frontend/playwright-report` and `frontend/test-results`.
+Playwright tests cover protected routing, cookie auth, class CRUD, console errors,
+horizontal overflow, and nine viewport sizes. They require the backend virtual
+environment, a reachable MongoDB configured in `backend/.env`, and an installed
+Playwright browser. Reports and screenshots are generated under
+`frontend/playwright-report` and `frontend/test-results`.

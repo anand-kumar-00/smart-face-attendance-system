@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 from fastapi import HTTPException
 
-from app.api.routes.faces import delete_my_biometric_data, register_face
+from app.api.routes.faces import delete_my_biometric_data, register_face, router as faces_router
 from app.schemas.faces import FaceImageRequest
 from app.services.face_recognition import FaceInputError, FaceRecognitionService
 
@@ -27,6 +27,12 @@ class FaceRecognitionTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.storage.cleanup()
+
+    def test_static_biometric_deletion_route_precedes_student_id_route(self) -> None:
+        paths = [route.path for route in faces_router.routes]
+        my_data_path = next(index for index, path in enumerate(paths) if path.endswith("/my-data"))
+        student_path = next(index for index, path in enumerate(paths) if path.endswith("/{student_id}"))
+        self.assertLess(my_data_path, student_path)
 
     def test_rejects_malformed_base64(self) -> None:
         with self.assertRaises(FaceInputError):

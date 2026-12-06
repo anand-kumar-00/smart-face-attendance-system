@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://smart-face-attendance-system-nn4c.onrender.com/api/$1"
+      "destination": "https://smart-face-attendance-system-9uuj.onrender.com/api/$1"
     },
     {
       "source": "/((?!api(?:/.*)?$).*)",

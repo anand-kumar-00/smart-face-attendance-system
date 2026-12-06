@@ -107,6 +107,22 @@ class SessionUpdate(BaseModel):
     late: int = Field(ge=0)
     absent: int = Field(ge=0)
     excused: int = Field(ge=0)
+    records: list[SessionRecord] | None = None
+
+    @model_validator(mode="after")
+    def validate_records(self) -> "SessionUpdate":
+        if self.records is None:
+            return self
+        student_ids = [record.studentId for record in self.records]
+        if len(student_ids) != len(set(student_ids)):
+            raise ValueError("A student can appear only once in a session")
+        counts = {
+            status: sum(record.status == status for record in self.records)
+            for status in ("present", "late", "absent", "excused")
+        }
+        if any(counts[key] != getattr(self, key) for key in counts):
+            raise ValueError("Session totals must match attendance records")
+        return self
 
 
 class SessionResponse(BaseModel):

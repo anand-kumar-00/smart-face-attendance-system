@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test'
 
-const backendPython = process.platform === 'win32' ? 'venv/Scripts/python.exe' : 'venv/bin/python'
+const backendPython = process.platform === 'win32' ? 'venv\\Scripts\\python.exe' : 'venv/bin/python'
 
 export default defineConfig({
   testDir: './tests',

@@ -5,15 +5,15 @@ import { readFile, writeFile } from 'node:fs/promises'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const backendTarget = env.BACKEND_PROXY_TARGET || 'http://127.0.0.1:8000'
-  const liveApiUrl = 'http://127.0.0.1:8000/api'
+  const liveApiUrl = 'http://localhost:8000/api'
   const apiBaseUrl = env.VITE_API_BASE_URL || (mode === 'live' ? liveApiUrl : '/api')
   const siteUrl = env.SITE_URL || ''
 
   if (
     mode === 'production' &&
-    apiBaseUrl.startsWith('http://')
+    apiBaseUrl !== '/api'
   ) {
-    throw new Error('Production API URLs must use HTTPS')
+    throw new Error('Production builds must use the same-origin /api proxy for cookie authentication')
   }
 
   if (mode === 'live' && !/^https?:\/\//.test(apiBaseUrl)) {

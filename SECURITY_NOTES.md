@@ -1,24 +1,27 @@
 # Security notes
 
-## Implemented controls
+## Controls present in the current code
 
-- bcrypt password hashes; JWTs use HS256 signature validation and expiry, with `token_version` for password-reset revocation.
-- Generic login failure text; public signup always assigns the `staff` role. Admin creation and password recovery are server-side commands.
-- Production startup checks enforce a long non-placeholder JWT secret, non-local Mongo host, one exact HTTPS `CLIENT_URL`, and explicit `FACE_TEMPLATE_DIR`.
-- Production CORS returns only the exact configured client origin; API docs are off unless `ENABLE_API_DOCS=true`.
-- Configurable in-memory rate limits cover login, public signup, face enrollment, and recognition. Limits are per process and reset on restart; use a shared gateway/limiter for multi-instance deployments.
-- Face templates are outside static routing, access is authenticated, and enrollment requires a recorded consent flag.
-- JWT remains in browser `localStorage` (`authToken` and `authUser`), which is exposed to same-origin script execution. An HttpOnly cookie migration is deferred; it needs coordinated cookie CSRF protections, CORS credentials, login/logout changes, and frontend auth bootstrap changes.
+- Passwords are hashed with bcrypt. Access tokens are signed with HS256, expire, and are checked against the user's current role and token version in MongoDB.
+- Browser login uses an HttpOnly `attendance_session` cookie. The frontend does not keep JWTs in localStorage or sessionStorage; old auth keys are removed during startup.
+- State-changing browser requests use a signed double-submit CSRF token. Production cookies are Secure and SameSite=Lax; credentialed CORS is restricted to the configured production `CLIENT_URL`.
+- Public signup always creates a `staff` account. The configured administrator is bootstrapped at backend startup. Both roles currently pass the same application API authorization checks; there is no separate admin-only management UI.
+- Student, class, and session endpoints filter records by the authenticated owner's ID. Unique MongoDB indexes protect owner-scoped student identifiers and scheduled session keys.
+- MongoDB is required at startup. Production also requires a TLS Redis URL; when Redis rate limiting is unavailable, sensitive requests fail with HTTP 503 rather than switching to local memory.
+- Face enrollment requires consent and can be disabled in production. Templates are private files outside the static frontend and are loaded by the backend face service.
+- Production API documentation is disabled unless explicitly enabled. Security response headers are added by the application.
 
-## Dependency audit status
+## Verification performed for this project review
 
-`npm audit` reported **0 vulnerabilities across 86 frontend dependencies**. `pip-audit` reported **no known vulnerabilities** for the pinned direct backend requirements and the installed backend environment. The environment audit initially found advisories against `setuptools==65.5.0`; the local venv was upgraded to `setuptools==84.2.1`, then re-audited clean. Backend runtime direct dependencies and frontend manifest dependencies are pinned to exact versions.
+- `npm ci` completed and reported zero known vulnerabilities across the 55 installed frontend packages.
+- Backend pytest, Python compilation, and `pip check` passed. These checks do not establish that a live Atlas, Redis service, or hosted deployment is correctly configured.
+- No `pip-audit` run or live penetration test was performed as part of this review.
 
-## Remaining risks and review items
+## Known security and operations limits
 
-- Rate limiting is process-local; deploy a shared limiter or gateway policy for multiple workers/instances.
-- The encrypted face archive passphrase must be managed and rotated outside this repository. Restore scripts replace files in the destination directory; rehearse only in an isolated target.
-- Retention cleanup currently uses template file modification time because the existing template format has no enrollment timestamp. Review policy before scheduling.
-- Server-side admin commands accept passwords of at least 10 characters; choose a longer, unique passphrase for production administrators.
-- Biometric legal basis and consent language require jurisdiction-specific review; see `docs/BIOMETRIC_DATA.md`.
-- Host storage, TLS, Atlas network restrictions, DNS, and post-deploy checks remain infrastructure tasks.
+- The face matcher is OpenCV LBPH with a Haar cascade, not a liveness detector. A photo or spoofing attempt is not prevented by the current recognition flow; a person should review results.
+- Face templates are stored as files on the backend volume. Losing an ephemeral volume loses templates even if MongoDB records remain. Back up and restrict the volume, set a retention policy, and obtain appropriate consent.
+- Development mode can use an in-process rate limiter and a generated per-process JWT secret. Use the production configuration and shared TLS Redis service for deployment.
+- The production configuration validates required secret presence and URL shapes, but does not prove the MongoDB host is Atlas or test external network restrictions.
+- TLS termination, proxy behavior, actual deployment environment variables, managed-service backups, and biometric legal requirements need separate operational verification.
+- See `docs/BIOMETRIC_DATA.md` for biometric data handling notes.

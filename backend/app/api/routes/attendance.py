@@ -2,10 +2,10 @@ from datetime import datetime, timezone
 from secrets import token_hex
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pymongo.errors import DuplicateKeyError
 
 from app.api.auth import get_current_user
 from app.core.database import mongo
-from app.core.errors import DuplicateKeyError
 from app.services.face_recognition import face_recognition
 from app.schemas.attendance import (
     ClassCreate,
@@ -35,6 +35,135 @@ def _clean(document: dict) -> dict:
 
 def _owner_filter(current_user: dict) -> dict:
     return {"owner_id": current_user["id"]}
+
+
+async def _validate_session_students(
+    database,
+    owner: dict,
+    class_id: str,
+    records: list[dict],
+    session,
+) -> None:
+    student_ids = {record["studentId"] for record in records}
+    if not student_ids:
+        return
+    cursor = database["students"].find(
+        {
+            **owner,
+            "classId": class_id,
+            "id": {"$in": list(student_ids)},
+        },
+        {"id": 1},
+        session=session,
+    )
+    students = await cursor.to_list(length=None)
+    if {student["id"] for student in students} != student_ids:
+        raise HTTPException(
+            status_code=422,
+            detail="Session records must refer to students in the selected class",
+        )
+
+
+def _attendance_counts(records: list[dict]) -> dict[str, int]:
+    return {
+        status: sum(record["status"] == status for record in records)
+        for status in ("present", "late", "absent", "excused")
+    }
+
+
+async def _session_attendance_summary(
+    database,
+    owner: dict,
+    class_id: str,
+    student_id: str,
+    session,
+) -> dict[str, dict[str, int]]:
+    cursor = database["sessions"].find(
+        {**owner, "classId": class_id, "records.studentId": student_id},
+        {"subject": 1, "records": 1},
+        session=session,
+    )
+    sessions = await cursor.to_list(length=None)
+    attendance: dict[str, dict[str, int]] = {}
+    for session_document in sessions:
+        student_records = [
+            record
+            for record in session_document.get("records", [])
+            if record.get("studentId") == student_id
+        ]
+        if not student_records:
+            continue
+        subject = session_document["subject"]
+        summary = attendance.setdefault(subject, {"conducted": 0, "attended": 0})
+        summary["conducted"] += 1
+        # Count malformed legacy duplicates once; a duplicate counts as attended
+        # only when every recorded status marks attendance. New writes reject them.
+        if all(record["status"] in ("present", "late") for record in student_records):
+            summary["attended"] += 1
+    return attendance
+
+
+async def _ensure_attendance_baseline(
+    database,
+    owner: dict,
+    student_id: str,
+    session,
+) -> None:
+    """Keep pre-ledger historical totals that cannot be inferred from session records."""
+    student_filter = {**owner, "id": student_id}
+    student = await database["students"].find_one(student_filter, session=session)
+    if student is None or "attendanceBaseline" in student:
+        return
+
+    existing = student.get("attendance", {})
+    recorded = await _session_attendance_summary(
+        database, owner, student["classId"], student_id, session
+    )
+    baseline = {}
+    for subject in set(existing) | set(recorded):
+        previous = existing.get(subject, {})
+        current = recorded.get(subject, {})
+        conducted = max(0, int(previous.get("conducted", 0)) - current.get("conducted", 0))
+        attended = max(0, int(previous.get("attended", 0)) - current.get("attended", 0))
+        if conducted or attended:
+            baseline[subject] = {"conducted": conducted, "attended": min(attended, conducted)}
+
+    await database["students"].update_one(
+        student_filter,
+        {"$set": {"attendanceBaseline": baseline}},
+        session=session,
+    )
+
+
+async def _recalculate_student_attendance(
+    database,
+    owner: dict,
+    student_id: str,
+    session,
+) -> None:
+    """Rebuild a student's summary from session records and preserved legacy totals."""
+    student_filter = {**owner, "id": student_id}
+    student = await database["students"].find_one(student_filter, session=session)
+    if student is None:
+        return
+    recorded = await _session_attendance_summary(
+        database, owner, student["classId"], student_id, session
+    )
+    attendance = {}
+    baseline = student.get("attendanceBaseline", {})
+    for subject in set(baseline) | set(recorded):
+        historical = baseline.get(subject, {})
+        current = recorded.get(subject, {})
+        conducted = int(historical.get("conducted", 0)) + current.get("conducted", 0)
+        attended = int(historical.get("attended", 0)) + current.get("attended", 0)
+        if conducted or attended:
+            attendance[subject] = {"conducted": conducted, "attended": attended}
+
+    await database["students"].update_one(
+        student_filter,
+        {"$set": {"attendance": attendance}},
+        session=session,
+    )
 
 
 def _duplicate_student_error(error: DuplicateKeyError) -> HTTPException:
@@ -155,6 +284,7 @@ async def update_student(
     }
     if class_changed:
         changes["attendance"] = {}
+        changes["attendanceBaseline"] = {}
     if request.faceRegistered is not None:
         changes["faceRegistered"] = request.faceRegistered
     try:
@@ -281,6 +411,15 @@ async def delete_class(
             status_code=409,
             detail="Move or remove students before deleting this class",
         )
+    session_record = await mongo.database["sessions"].find_one({
+        **_owner_filter(current_user),
+        "classId": class_id,
+    })
+    if session_record is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This class has attendance history and cannot be deleted",
+        )
     result = await mongo.database["classes"].delete_one({
         **_owner_filter(current_user),
         "id": class_id,
@@ -304,28 +443,6 @@ async def create_session(
     current_user: dict = Depends(get_current_user),
 ) -> SessionResponse:
     owner = _owner_filter(current_user)
-    class_item = await mongo.database["classes"].find_one({**owner, "id": request.classId})
-    if class_item is None:
-        raise HTTPException(status_code=422, detail="Choose a class that belongs to your account")
-    for record in request.records:
-        student = await mongo.database["students"].find_one({
-            **owner,
-            "id": record.studentId,
-            "classId": request.classId,
-        })
-        if student is None:
-            raise HTTPException(
-                status_code=422,
-                detail="Session records must refer to students in the selected class",
-            )
-    if request.scheduleKey:
-        existing = await mongo.database["sessions"].find_one({
-            **owner,
-            "scheduleKey": request.scheduleKey,
-        })
-        if existing is not None:
-            raise HTTPException(status_code=409, detail="This scheduled session was already recorded")
-
     document = {
         "id": f"ss{token_hex(12)}",
         **request.model_dump(),
@@ -333,26 +450,47 @@ async def create_session(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
-    await mongo.database["sessions"].insert_one(document)
-    for record in request.records:
-        student = await mongo.database["students"].find_one({
-            **owner,
-            "id": record.studentId,
-        })
-        if student is None:
-            continue
-        attendance = dict(student.get("attendance", {}))
-        previous = attendance.get(request.subject, {"conducted": 0, "attended": 0})
-        attendance[request.subject] = {
-            "conducted": previous["conducted"] + 1,
-            "attended": previous["attended"] + (
-                1 if record.status in ("present", "late") else 0
-            ),
-        }
-        await mongo.database["students"].update_one(
-            {**owner, "id": record.studentId},
-            {"$set": {"attendance": attendance}},
-        )
+    database = mongo.database
+    try:
+        async with mongo.client.start_session() as db_session:
+            async with await db_session.start_transaction():
+                class_item = await database["classes"].find_one(
+                    {**owner, "id": request.classId},
+                    session=db_session,
+                )
+                if class_item is None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="Choose a class that belongs to your account",
+                    )
+                records = document["records"]
+                await _validate_session_students(
+                    database, owner, request.classId, records, db_session
+                )
+                if request.scheduleKey:
+                    existing = await database["sessions"].find_one(
+                        {**owner, "scheduleKey": request.scheduleKey},
+                        session=db_session,
+                    )
+                    if existing is not None:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="This scheduled session was already recorded",
+                        )
+                for student_id in {record["studentId"] for record in records}:
+                    await _ensure_attendance_baseline(
+                        database, owner, student_id, db_session
+                    )
+                await database["sessions"].insert_one(document, session=db_session)
+                for student_id in {record["studentId"] for record in records}:
+                    await _recalculate_student_attendance(
+                        database, owner, student_id, db_session
+                    )
+    except DuplicateKeyError as error:
+        raise HTTPException(
+            status_code=409,
+            detail="This scheduled session was already recorded",
+        ) from error
     return SessionResponse(**_clean(document))
 
 
@@ -376,14 +514,66 @@ async def update_session(
     request: SessionUpdate,
     current_user: dict = Depends(get_current_user),
 ) -> SessionResponse:
-    collection = mongo.database["sessions"]
-    result = await collection.update_one(
-        {**_owner_filter(current_user), "id": session_id},
-        {"$set": {**request.model_dump(), "updated_at": datetime.now(timezone.utc).isoformat()}},
-    )
-    if result.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Session not found")
-    document = await collection.find_one({**_owner_filter(current_user), "id": session_id})
+    owner = _owner_filter(current_user)
+    database = mongo.database
+    session_filter = {**owner, "id": session_id}
+    async with mongo.client.start_session() as db_session:
+        async with await db_session.start_transaction():
+            existing = await database["sessions"].find_one(
+                session_filter, session=db_session
+            )
+            if existing is None:
+                raise HTTPException(status_code=404, detail="Session not found")
+
+            old_records = existing.get("records", [])
+            old_student_ids = [record["studentId"] for record in old_records]
+            if request.records is None and len(old_student_ids) != len(set(old_student_ids)):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Replace duplicate session records before updating attendance totals",
+                )
+            records = (
+                [record.model_dump() for record in request.records]
+                if request.records is not None
+                else old_records
+            )
+            counts = _attendance_counts(records)
+            requested_counts = request.model_dump(exclude={"records"})
+            if records and counts != requested_counts:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Session totals must match attendance records",
+                )
+            await _validate_session_students(
+                database, owner, existing["classId"], records, db_session
+            )
+            affected_student_ids = {
+                record["studentId"] for record in [*old_records, *records]
+            }
+            for student_id in affected_student_ids:
+                await _ensure_attendance_baseline(
+                    database, owner, student_id, db_session
+                )
+
+            changes = {
+                **requested_counts,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            if request.records is not None:
+                changes["records"] = records
+            await database["sessions"].update_one(
+                session_filter,
+                {"$set": changes},
+                session=db_session,
+            )
+            updated = await database["sessions"].find_one(
+                session_filter, session=db_session
+            )
+            for student_id in affected_student_ids:
+                await _recalculate_student_attendance(
+                    database, owner, student_id, db_session
+                )
+            document = updated
     return SessionResponse(**_clean(document))
 
 
@@ -392,12 +582,30 @@ async def delete_session(
     session_id: str,
     current_user: dict = Depends(get_current_user),
 ) -> None:
-    result = await mongo.database["sessions"].delete_one({
-        **_owner_filter(current_user),
-        "id": session_id,
-    })
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Session not found")
+    owner = _owner_filter(current_user)
+    database = mongo.database
+    session_filter = {**owner, "id": session_id}
+    async with mongo.client.start_session() as db_session:
+        async with await db_session.start_transaction():
+            existing = await database["sessions"].find_one(
+                session_filter, session=db_session
+            )
+            if existing is None:
+                raise HTTPException(status_code=404, detail="Session not found")
+            affected_student_ids = {
+                record["studentId"] for record in existing.get("records", [])
+            }
+            for student_id in affected_student_ids:
+                await _ensure_attendance_baseline(
+                    database, owner, student_id, db_session
+                )
+            await database["sessions"].delete_one(
+                session_filter, session=db_session
+            )
+            for student_id in affected_student_ids:
+                await _recalculate_student_attendance(
+                    database, owner, student_id, db_session
+                )
 
 
 @router.post("/migrate-local-storage")

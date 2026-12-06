@@ -14,7 +14,8 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.database import mongo
 from app.api.routes.attendance import ensure_indexes
-from app.middleware.rate_limit import SensitiveRateLimitMiddleware
+from app.middleware.csrf import csrf_protection
+from app.middleware.rate_limit import SensitiveRateLimitMiddleware, rate_limiter
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,7 +47,7 @@ async def _bootstrap_configured_admin() -> None:
         "token_version": 0,
         "created_at": datetime.now(timezone.utc),
     })
-    logging.getLogger(__name__).info("Bootstrapped configured RAM-storage administrator")
+    logging.getLogger(__name__).info("Bootstrapped configured MongoDB administrator")
 
 
 @asynccontextmanager
@@ -60,11 +61,15 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         pass
     await mongo.connect()
     try:
+        await rate_limiter.connect()
         await ensure_indexes()
         await _bootstrap_configured_admin()
         yield
     finally:
-        await mongo.close()
+        try:
+            await rate_limiter.close()
+        finally:
+            await mongo.close()
 
 
 def create_app() -> FastAPI:
@@ -77,13 +82,6 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins_list,
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
-    )
     application.add_middleware(SensitiveRateLimitMiddleware)
 
     @application.middleware("http")
@@ -95,6 +93,16 @@ def create_app() -> FastAPI:
         response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         return response
+
+    application.middleware("http")(csrf_protection)
+    # Register CORS last so it wraps CSRF and rate-limit rejections as well.
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
+    )
     application.include_router(api_router, prefix=settings.api_prefix)
     return application
 

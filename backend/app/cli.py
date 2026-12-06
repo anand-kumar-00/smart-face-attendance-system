@@ -1,11 +1,11 @@
-"""Explain how to configure an administrator for process-local RAM storage."""
+"""Explain how to configure an administrator for the MongoDB-backed backend."""
 
 
 def main() -> None:
     raise SystemExit(
-        "Admin CLI operations cannot access a running process-local RAM store. "
+        "Admin CLI operations cannot access a running MongoDB connection directly. "
         "Set ADMIN_EMAIL, ADMIN_NAME, and ADMIN_PASSWORD before starting the backend. "
-        "Restarting the backend clears all accounts and application data."
+        "The configured administrator is synchronized in MongoDB at startup."
     )
 
 

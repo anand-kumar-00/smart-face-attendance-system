@@ -80,6 +80,15 @@ async def recognize_faces(
     )
 
 
+@router.delete("/my-data", status_code=204)
+async def delete_my_biometric_data(current_user: dict = Depends(get_current_user)) -> None:
+    students = await mongo.database["students"].find({"owner_id": current_user["id"]}, {"id": 1}).to_list(length=None)
+    for student in students:
+        face_recognition.delete(student["id"])
+    await mongo.database["students"].update_many({"owner_id": current_user["id"]},
+        {"$set": {"faceRegistered": False}, "$unset": {"faceConsentAt": "", "faceConsentVersion": ""}})
+
+
 @router.delete("/{student_id}", status_code=204)
 async def delete_face(
     student_id: str,
@@ -90,13 +99,4 @@ async def delete_face(
         raise HTTPException(status_code=404, detail="Student not found")
     face_recognition.delete(student_id)
     await mongo.database["students"].update_one({"id": student_id, "owner_id": current_user["id"]},
-        {"$set": {"faceRegistered": False}, "$unset": {"faceConsentAt": "", "faceConsentVersion": ""}})
-
-
-@router.delete("/my-data", status_code=204)
-async def delete_my_biometric_data(current_user: dict = Depends(get_current_user)) -> None:
-    students = await mongo.database["students"].find({"owner_id": current_user["id"]}, {"id": 1}).to_list(length=None)
-    for student in students:
-        face_recognition.delete(student["id"])
-    await mongo.database["students"].update_many({"owner_id": current_user["id"]},
         {"$set": {"faceRegistered": False}, "$unset": {"faceConsentAt": "", "faceConsentVersion": ""}})
