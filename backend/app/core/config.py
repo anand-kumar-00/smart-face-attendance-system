@@ -1,7 +1,6 @@
 """Application settings loaded from environment variables and backend/.env."""
 
 from pathlib import Path
-import ipaddress
 from secrets import token_urlsafe
 from typing import Literal
 from urllib.parse import urlsplit
@@ -34,9 +33,9 @@ class Settings(BaseSettings):
     face_retention_days: int = 365
     face_consent_version: str = "2026-12-01"
 
-    mongodb_uri: str = "mongodb://localhost:27017"
-    mongodb_db_name: str = "smart_face_attendance"
-    mongodb_timeout_ms: int = 5000
+    admin_email: str | None = None
+    admin_name: str = "Administrator"
+    admin_password: str | None = None
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     client_url: str = ""
     jwt_secret: str | None = None
@@ -65,6 +64,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
+        if bool(self.admin_email) != bool(self.admin_password):
+            raise ValueError("ADMIN_EMAIL and ADMIN_PASSWORD must be configured together")
+        if self.admin_email is not None and not self.admin_email.strip():
+            raise ValueError("ADMIN_EMAIL cannot be empty")
+        if self.admin_email and not self.admin_name.strip():
+            raise ValueError("ADMIN_NAME cannot be empty")
+        if self.admin_password and len(self.admin_password) < 10:
+            raise ValueError("ADMIN_PASSWORD must contain at least 10 characters")
         if self.app_env == "production":
             secret = (self.jwt_secret or "").strip().lower()
             known_placeholders = {"secret", "secret-key", "jwt-secret", "changeme", "change-me", "test-secret"}
@@ -74,16 +81,8 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be explicitly configured for production")
             if len(self.jwt_secret.encode("utf-8")) < 32:
                 raise ValueError("JWT_SECRET must contain at least 32 characters")
-            mongo = urlsplit(self.mongodb_uri)
-            mongo_host = (mongo.hostname or "").lower().rstrip(".")
-            try:
-                is_loopback = ipaddress.ip_address(mongo_host).is_loopback
-            except ValueError:
-                is_loopback = False
-            if mongo.scheme not in {"mongodb", "mongodb+srv"} or not mongo_host:
-                raise ValueError("MONGODB_URI must be a valid MongoDB URI")
-            if mongo_host == "localhost" or is_loopback:
-                raise ValueError("Production must use a production MongoDB URI")
+            if not self.admin_email or not self.admin_password:
+                raise ValueError("ADMIN_EMAIL and ADMIN_PASSWORD must be configured for production RAM storage")
             if not self.client_url:
                 raise ValueError("CLIENT_URL must be an explicit production frontend origin")
             parsed = urlsplit(self.client_url)

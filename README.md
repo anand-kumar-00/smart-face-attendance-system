@@ -6,14 +6,17 @@ sessions, face enrollment, reports, and CSV exports.
 ## Technology
 
 - Frontend: React 19, Vite, React Router, Axios, Lucide
-- Backend: Python, FastAPI, Pydantic, PyMongo
-- Database: MongoDB
+- Backend: Python, FastAPI, Pydantic
+- Data storage: process-local RAM (volatile; not MongoDB)
 - Face recognition: OpenCV LBPH and Haar cascades
 - Authentication: bcrypt password hashing and signed JWT access tokens
 
 ## Local development
 
-Requirements: Node.js 20+, Python 3.11+, and MongoDB.
+Requirements: Node.js 20+ and Python 3.11+. The backend needs no database server.
+Application records live in the backend process's RAM and are lost whenever it
+stops or restarts. Keep the backend running on this PC; a separately hosted
+frontend or backend cannot share this PC's RAM.
 
 Backend:
 
@@ -35,12 +38,10 @@ Copy-Item .env.example .env
 npm run dev
 ```
 
-Open `http://localhost:5173`. Signup creates a staff account; administrator
-privileges are assigned only through server-side CLI commands. Create the first
-administrator from the backend directory with
-`python -m app.cli create-admin --email ADMIN_EMAIL --name 'Administrator'`;
-add another with `python -m app.cli add-admin --email ADMIN_EMAIL --name 'Name'`.
-Both commands prompt for a password. The API is available at
+Open `http://localhost:5173`. Signup creates a staff account. To bootstrap a
+local administrator, set `ADMIN_EMAIL`, `ADMIN_NAME`, and `ADMIN_PASSWORD` in
+`backend/.env` before starting the backend. The administrator is created on
+startup; the password is stored as a hash. The API is available at
 `http://127.0.0.1:8000/api`; interactive API documentation is at `/api/docs`
 in development.
 
@@ -66,12 +67,13 @@ Live Server origins on port 5500. Restart the backend after changing
 
 ## Environment
 
-Backend variables are defined in `backend/.env.example`. Set `APP_ENV=production`,
-`JWT_SECRET` to a long random value, `MONGODB_URI`, `MONGODB_DB_NAME`,
-`FACE_TEMPLATE_DIR`, and the exact HTTPS frontend origin in `CLIENT_URL` with no
-trailing slash. `CORS_ORIGINS`
-is used only outside production. Frontend variables are defined in
-`frontend/.env.example`.
+Backend variables are defined in `backend/.env.example`. Configure `JWT_SECRET`,
+`FACE_TEMPLATE_DIR`, and the exact HTTPS frontend origin in `CLIENT_URL` for
+production. Production mode also requires `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+Set `ENABLE_FACE_ENROLLMENT=true` on the backend host to enable face enrollment,
+after confirming `FACE_TEMPLATE_DIR` is private.
+`CORS_ORIGINS` is used only outside production. Frontend variables are defined
+in `frontend/.env.example`.
 
 Never commit `.env` files or secrets. Generate a JWT secret with:
 
@@ -92,23 +94,19 @@ proxy. Vercel and Netlify fallback configuration is included. Configure an API
 reverse proxy to route `/api/*` to FastAPI when using a same-origin API, or set
 `VITE_API_BASE_URL` to the HTTPS API origin when frontend and backend are hosted
 separately. The backend should be served over HTTPS behind a reverse proxy or
-platform process manager.
+platform process manager. This application uses process-local RAM, so multiple
+backend workers have separate data and restarting a worker clears its records.
+Do not use this configuration for a hosted multi-worker deployment.
 
-Public signup creates staff accounts only. The first administrator must be
-created with the server-side CLI; public signup never grants admin privileges.
-MongoDB network access, database credentials,
-backups, and retention policy must be configured before production use. Face
-templates are stored in `FACE_TEMPLATE_DIR` (default:
-`backend/uploads/face_templates`) and contain sensitive biometric-derived data.
+Public signup creates staff accounts only; it never grants admin privileges.
+All user, student, class, and attendance records are volatile and are not backed
+up. Face templates remain in `FACE_TEMPLATE_DIR` (default:
+`backend/uploads/face_templates`) on the local filesystem and contain sensitive
+biometric-derived data; they are not stored in RAM.
 
 The sitemap and robots file use a build-time `SITE_URL` placeholder. Set it to
 the actual HTTPS domain before
 deployment; the production domain has not been supplied.
-
-For Atlas, create a production cluster and database user, restrict network
-access to the deployed backend's outbound IP/CIDR, and set `MONGODB_URI` in
-the hosting provider's secret environment configuration. Do not copy the URI
-into the frontend or commit it.
 
 ## Camera requirements
 

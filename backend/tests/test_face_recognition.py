@@ -65,6 +65,7 @@ class FaceRecognitionTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 asyncio.run(register_face(request, {"id": "owner-1"}))
         self.assertEqual(raised.exception.status_code, 503)
+        self.assertIn("ENABLE_FACE_ENROLLMENT=true", raised.exception.detail)
 
     def test_face_enrollment_records_consent_timestamp_and_version(self) -> None:
         request = FaceImageRequest(student_id="student-1", image_data="valid", consent=True)

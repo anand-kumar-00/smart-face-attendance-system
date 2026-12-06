@@ -10,9 +10,6 @@ bundle = b"\n".join(path.read_bytes() for path in dist.rglob("*") if path.is_fil
 leaks = []
 if b"JWT_SECRET" in bundle:
     leaks.append("JWT_SECRET variable name")
-if b"MONGODB_URI" in bundle:
-    leaks.append("MONGODB_URI variable name")
-
 for env_file in (root / "backend" / ".env", root / "frontend" / ".env", root / "frontend" / ".env.live"):
     if not env_file.exists():
         continue

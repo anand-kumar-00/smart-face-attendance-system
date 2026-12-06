@@ -3,7 +3,10 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from secrets import token_hex
 
+import bcrypt
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -19,6 +22,33 @@ logging.basicConfig(
 )
 
 
+async def _bootstrap_configured_admin() -> None:
+    if not settings.admin_email or not settings.admin_password:
+        return
+
+    email = settings.admin_email.strip().lower()
+    users = mongo.database["users"]
+    existing = await users.find_one({"email": email})
+    if existing is not None:
+        if existing.get("role") != "admin":
+            raise RuntimeError("ADMIN_EMAIL already belongs to a non-administrator account")
+        return
+
+    await users.insert_one({
+        "id": token_hex(16),
+        "name": settings.admin_name.strip(),
+        "email": email,
+        "role": "admin",
+        "password_hash": bcrypt.hashpw(
+            settings.admin_password.encode("utf-8"),
+            bcrypt.gensalt(),
+        ).decode("ascii"),
+        "token_version": 0,
+        "created_at": datetime.now(timezone.utc),
+    })
+    logging.getLogger(__name__).info("Bootstrapped configured RAM-storage administrator")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     template_dir = settings.resolved_face_template_dir
@@ -29,10 +59,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Windows deployment permissions are controlled by filesystem ACLs.
         pass
     await mongo.connect()
-    if await mongo.ping():
+    try:
         await ensure_indexes()
-    yield
-    await mongo.close()
+        await _bootstrap_configured_admin()
+        yield
+    finally:
+        await mongo.close()
 
 
 def create_app() -> FastAPI:

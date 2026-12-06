@@ -73,8 +73,9 @@ class AuthenticationTests(unittest.TestCase):
     def test_production_cors_uses_only_explicit_https_client_origins(self) -> None:
         production = Settings(
             app_env="production",
-            mongodb_uri="mongodb+srv://cluster.example.net/app",
             jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+            admin_email="admin@example.org",
+            admin_password="Long-enough-admin-password!",
             client_url="https://attendance.example.org",
             face_template_dir="/private/face-templates",
         )
@@ -86,31 +87,33 @@ class AuthenticationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Settings(
                 app_env="production",
-                mongodb_uri="mongodb+srv://cluster.example.net/app",
                 jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+                admin_email="admin@example.org",
+                admin_password="Long-enough-admin-password!",
                 client_url="*",
                 face_template_dir="/private/face-templates",
             )
         with self.assertRaises(ValueError):
             Settings(
                 app_env="production",
-                mongodb_uri="mongodb+srv://cluster.example.net/app",
                 jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+                admin_email="admin@example.org",
+                admin_password="Long-enough-admin-password!",
                 client_url="https://attendance.example.org/path",
                 face_template_dir="/private/face-templates",
             )
         with self.assertRaises(ValueError):
             Settings(
                 app_env="production",
-                mongodb_uri="mongodb+srv://cluster.example.net/app",
                 client_url="https://attendance.example.org",
                 face_template_dir="/private/face-templates",
             )
         with self.assertRaises(ValueError):
             Settings(
                 app_env="production",
-                mongodb_uri="mongodb+srv://cluster.example.net/app",
                 jwt_secret="replace-with-a-long-random-secret",
+                admin_email="admin@example.org",
+                admin_password="Long-enough-admin-password!",
                 client_url="https://attendance.example.org",
                 face_template_dir="/private/face-templates",
             )
@@ -118,8 +121,9 @@ class AuthenticationTests(unittest.TestCase):
     def test_production_configuration_requires_https_origin_no_trailing_slash_and_face_dir(self) -> None:
         base = {
             "app_env": "production",
-            "mongodb_uri": "mongodb+srv://cluster.example.net/app",
             "jwt_secret": "a-random-production-secret-longer-than-thirty-two-characters",
+            "admin_email": "admin@example.org",
+            "admin_password": "Long-enough-admin-password!",
             "client_url": "https://attendance.example.org",
             "face_template_dir": "/private/face-templates",
         }
@@ -127,12 +131,11 @@ class AuthenticationTests(unittest.TestCase):
                            ("client_url", ""),
                            ("client_url", "*"),
                            ("client_url", "https://attendance.example.org/"),
-                           ("mongodb_uri", "mongodb://localhost:27017/app"),
-                           ("mongodb_uri", "mongodb://127.0.0.2:27017/app"),
-                           ("mongodb_uri", "mongodb://[::1]:27017/app"),
                            ("jwt_secret", None),
                            ("jwt_secret", "short"),
                            ("jwt_secret", "placeholder-secret-value-that-is-long-enough"),
+                           ("admin_email", None),
+                           ("admin_password", "short"),
                            ("face_template_dir", None)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 Settings(**{**base, key: value})
@@ -143,8 +146,9 @@ class AuthenticationTests(unittest.TestCase):
         previous = main_module.settings
         try:
             main_module.settings = Settings(
-                app_env="production", mongodb_uri="mongodb+srv://cluster.example.net/app",
+                app_env="production",
                 jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+                admin_email="admin@example.org", admin_password="Long-enough-admin-password!",
                 client_url="https://attendance.example.org", face_template_dir="/private/face-templates",
             )
             application = main_module.create_app()
@@ -157,8 +161,9 @@ class AuthenticationTests(unittest.TestCase):
     def test_face_enrollment_is_disabled_by_default_in_production(self) -> None:
         production = Settings(
             app_env="production",
-            mongodb_uri="mongodb+srv://cluster.example.net/app",
             jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+            admin_email="admin@example.org",
+            admin_password="Long-enough-admin-password!",
             client_url="https://attendance.example.org",
             face_template_dir="/private/face-templates",
         )
@@ -167,8 +172,9 @@ class AuthenticationTests(unittest.TestCase):
         explicitly_enabled = Settings(
             app_env="production",
             enable_face_enrollment=True,
-            mongodb_uri="mongodb+srv://cluster.example.net/app",
             jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+            admin_email="admin@example.org",
+            admin_password="Long-enough-admin-password!",
             client_url="https://attendance.example.org",
             face_template_dir="/private/face-templates",
         )

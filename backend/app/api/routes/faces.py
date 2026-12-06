@@ -28,7 +28,7 @@ async def register_face(
     if not settings.face_enrollment_enabled:
         raise HTTPException(
             status_code=503,
-            detail="Face enrollment is disabled until private persistent storage is configured",
+            detail="Face enrollment is disabled. Set ENABLE_FACE_ENROLLMENT=true after configuring a private FACE_TEMPLATE_DIR.",
         )
     if not request.consent:
         raise HTTPException(status_code=400, detail="Biometric consent is required")

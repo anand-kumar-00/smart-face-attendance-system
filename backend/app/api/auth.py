@@ -5,10 +5,9 @@ import bcrypt
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pymongo.errors import DuplicateKeyError
-
 from app.core.config import settings
 from app.core.database import mongo
+from app.core.errors import DuplicateKeyError
 from app.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, UserResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])

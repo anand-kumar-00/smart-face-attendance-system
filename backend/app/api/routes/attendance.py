@@ -2,10 +2,10 @@ from datetime import datetime, timezone
 from secrets import token_hex
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pymongo.errors import DuplicateKeyError
 
 from app.api.auth import get_current_user
 from app.core.database import mongo
+from app.core.errors import DuplicateKeyError
 from app.services.face_recognition import face_recognition
 from app.schemas.attendance import (
     ClassCreate,

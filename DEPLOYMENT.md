@@ -1,61 +1,84 @@
-# Deployment checklist
+# Local run guide
 
-This repository does not select a production cloud host or domain. Values containing `YOUR-...` are templates and must be replaced by the operator. Do not deploy while template values remain.
+The backend uses process-local RAM instead of MongoDB. User accounts, students,
+classes, sessions, and attendance are erased whenever the backend stops or
+restarts. The backend must keep running on this PC; a cloud-hosted backend
+cannot use this PC's RAM. Do not start multiple backend workers because each
+worker would have a different empty store.
 
-## 1. MongoDB Atlas — HUMAN ACTION
+## 1. Start the backend on Windows
 
-1. Create the Atlas project and production cluster.
-2. Create a database user restricted to `readWrite` on the application database only. Do not grant Atlas admin roles.
-3. Restrict network access to the backend host's egress IP ranges; use private networking where available.
-4. Store the connection URI in the backend host's secret manager as `MONGODB_URI`; set `MONGODB_DB_NAME` and `MONGODB_TIMEOUT_MS`.
-5. Run the app's index creation during startup, then verify from the repository root with `python scripts/check_indexes.py` using the backend virtual environment.
+From the repository root in PowerShell:
 
-## 2. Backend host — HUMAN ACTION
+```powershell
+cd backend
+py -3.11 -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
 
-1. Choose a Python host that offers TLS, secret environment variables, and persistent private storage. Confirm its volume survives restarts and is not web-served.
-2. Install `backend/requirements.txt`; run from `backend/` with `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-3. Configure `APP_ENV=production`, a random `JWT_SECRET` of at least 32 characters, exact HTTPS `CLIENT_URL` (no trailing slash), Atlas URI/database, and an absolute `FACE_TEMPLATE_DIR`.
-4. Keep `ENABLE_API_DOCS=false`. Set `RATE_LIMIT_LOGIN`, `RATE_LIMIT_SENSITIVE`, `FACE_RETENTION_DAYS`, and `FACE_CONSENT_VERSION` to reviewed values.
-5. Set the host health check to `/api/health`; confirm it reports `database: connected`.
-6. Bootstrap the first admin on the server with `python -m app.cli create-admin --email ADMIN_EMAIL --name 'Administrator'`. Enter the password at the prompt (or inject `ADMIN_PASSWORD` through the secret manager). Add further admins only with `python -m app.cli add-admin --email ADMIN_EMAIL --name 'Name'`.
-7. The service creates the face directory on startup and applies mode 0700 where supported. Face enrollment is disabled by default in production. Set `ENABLE_FACE_ENROLLMENT=true` only after verifying that `FACE_TEMPLATE_DIR` is a private persistent mount. If storage is ephemeral, templates can disappear at restart; if storage is public/shared, biometric records may be exposed.
+No MongoDB service or connection URI is required. The health endpoint is
+`http://127.0.0.1:8000/api/health`; it reports the status of the in-process RAM
+store in the existing `database` response field.
 
-### Render Free services
+## 2. Start the frontend
 
-Render Free services do not support persistent disks. Keep `ENABLE_FACE_ENROLLMENT=false` (or unset) on Free and use a temporary, private directory for `FACE_TEMPLATE_DIR`; do not store biometric templates on the service's ephemeral filesystem. A paid compute plan and persistent disk are required before enabling enrollment.
+Open a second PowerShell window:
 
-## 3. Face-template backups
+```powershell
+cd frontend
+npm install
+Copy-Item .env.example .env
+npm run dev
+```
 
-1. Ensure the host provides Bash, OpenSSL, and MongoDB Database Tools. Set `FACE_BACKUP_PASSPHRASE` in the operator's secret manager.
-2. Schedule `bash scripts/backup_face_templates.sh /secure-backup/location/faces-YYYYMMDD.face-backup.enc` and `bash scripts/backup_mongo.sh /secure-backup/location/mongo-YYYYMMDD.archive.gz` from the repository root.
-3. Store archives separately with restricted access and define tested retention. Restore face files with `bash scripts/restore_face_templates.sh ARCHIVE`; Mongo restore with `bash scripts/restore_mongo.sh ARCHIVE` requires typing `RESTORE` and replaces matching collections.
-4. Periodically test restores in an isolated environment and compare records before directing traffic.
+Open `http://localhost:5173`. The frontend should use the local API at
+`http://127.0.0.1:8000/api`.
 
-The supplied workspace has no `bash`, `openssl`, `mongodump`, or `mongorestore` executable, so archive round trips were not locally run. Treat a restore rehearsal on the selected Linux host as a required pre-launch check.
+## 3. Create an administrator
 
-## 4. Admin recovery
+Before starting the backend, set `ADMIN_EMAIL`, `ADMIN_NAME`, and
+`ADMIN_PASSWORD` in `backend/.env`. Use a unique password with at least 10
+characters. The backend creates this admin on startup and stores only its
+password hash. Public signup creates staff accounts only.
 
-Run `python -m app.cli reset-admin-password --email ADMIN_EMAIL` on the backend server. It prompts for a new password and requires typing `RESET`. The command increments the token version to invalidate existing sessions and writes a `security_events` record. If locked out, use the server console/one-off command with database access; public signup can only create staff accounts. Audit host logs and security events after recovery.
+The admin CLI cannot create or reset users in a different running process;
+configure the initial admin before startup. Restarting the backend clears all
+other accounts and records, then recreates the configured admin.
 
-## 5. Frontend host and DNS — HUMAN ACTION
+## 4. Local storage and biometric files
 
-1. Choose a static host and set the frontend root to `frontend/`, build command to `npm ci && npm run build`, publish directory to `dist`.
-2. Set `SITE_URL` to the final HTTPS origin and `VITE_API_BASE_URL=/api` when using the supplied proxy, or `https://smart-face-attendance-system-nn4c.onrender.com/api` otherwise.
-3. The Netlify and Vercel proxy rules target `https://smart-face-attendance-system-nn4c.onrender.com` and exclude `/api/*` from the SPA fallback. Keep Netlify access control public for intended users; private Edge Access blocks visitors before they reach the app.
-4. Configure the selected host's custom domain and TLS. Add the DNS records supplied by that host, wait for certificate issuance, then update backend `CLIENT_URL` to the exact origin and restart the backend.
-5. Review the biometric consent text and legal basis in `docs/BIOMETRIC_DATA.md` with counsel/privacy owner before enrollment.
+Application records are RAM-only and cannot be backed up with database backup
+tools. Face templates remain in `backend/uploads/face_templates` by default,
+not in RAM. They are sensitive biometric-derived data; protect that directory
+and review consent and retention requirements before enabling face enrollment.
 
-## 6. Post-deploy checks
+## 5. Deploy the RAM backend with the frontend
 
-Run `FRONTEND_URL=https://... BACKEND_URL=https://... python scripts/smoke_test.py` from a trusted operator environment. It checks frontend and health responses, API reachability, exact-origin CORS, and 401 on a protected route. Then check browser console/network errors, sign in with the bootstrapped admin, verify enrollment/deletion, and rehearse both backup restores.
+A deployed frontend must use a reachable backend. The backend's RAM belongs to
+the host machine, not your PC. Deploy this backend code and configure the
+frontend's API URL to point to it; the RAM data remains volatile.
 
-Production deployment, Atlas connectivity, DNS/TLS, host storage persistence, and browser checks cannot be verified from this local workspace.
+On the backend host, configure:
 
-## Local verification commands
+- `APP_ENV=production`
+- `JWT_SECRET` with at least 32 random characters
+- `CLIENT_URL` as the exact HTTPS frontend origin
+- `ADMIN_EMAIL`, `ADMIN_NAME`, and `ADMIN_PASSWORD`
+- `FACE_TEMPLATE_DIR` as an absolute private directory on the backend host
+- `ENABLE_FACE_ENROLLMENT=true` to allow student face enrollment
 
-- Backend suite: `python -m unittest discover -s tests -v` from `backend/`.
-- Frontend browser suite: `npm run test:e2e` from `frontend/`.
-- Production frontend build: `SITE_URL=https://example.test npm run build` from `frontend/` (replace with the actual origin in deployment).
-- Index check: `python scripts/check_indexes.py` from the repository root with the backend environment active.
-- Bundle check: `python scripts/check_bundle_secrets.py` from the repository root after a production build.
-- Template retention preview: `python scripts/cleanup_face_templates.py`; deletion requires the explicit `--apply` flag.
+The current backend release must be deployed for these settings to take effect.
+Run one backend process with one worker and no replicas; each process has its
+own independent RAM store. Restarts clear user, student, class, and attendance
+records. Face templates are files in `FACE_TEMPLATE_DIR`; if the host's storage
+is ephemeral, templates disappear on restart too. If templates persist while
+RAM data is cleared, students must be recreated and re-enrolled before matching
+can resume.
+
+## 6. Verification
+
+- Backend tests: `python -m unittest discover -s tests -v` from `backend/`.
+- Frontend tests: `npm run test:e2e` from `frontend/`.
