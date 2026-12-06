@@ -46,13 +46,18 @@ export default function Login() {
     } catch (error) {
       const detail = error.response?.data?.detail
       const fallback = mode === 'register' ? 'Unable to create account' : 'Unable to sign in'
+      const status = error.response?.status
       const message = typeof detail === 'string'
         ? detail
-        : error.response
-          ? fallback
-          : error.request
-            ? 'Cannot reach the backend. Start FastAPI on port 8000, then try again.'
-            : fallback
+        : status === 404
+          ? 'The sign-in API is not available at the configured backend address. Check the Netlify /api proxy and backend deployment.'
+          : status === 503
+            ? 'The backend is temporarily unavailable. Check its database and rate-limit services, then try again.'
+            : error.response
+              ? fallback
+              : error.request
+                ? 'Cannot reach the backend. Start FastAPI on port 8000, then try again.'
+                : fallback
       toast.error(message)
     } finally {
       setSubmitting(false)
