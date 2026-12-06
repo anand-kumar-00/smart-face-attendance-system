@@ -174,7 +174,6 @@ class AuthenticationTests(unittest.TestCase):
                            ("admin_email", None),
                            ("admin_password", "short"),
                            ("mongodb_uri", None),
-                           ("rate_limit_redis_url", None),
                            ("rate_limit_redis_url", "redis://redis.example.org:6379/0")):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 Settings(**{**base, key: value})

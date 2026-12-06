@@ -123,9 +123,7 @@ class Settings(BaseSettings):
         if self.admin_password and len(self.admin_password) < 10:
             raise ValueError("ADMIN_PASSWORD must contain at least 10 characters")
         if self.app_env == "production":
-            if not redis_url:
-                raise ValueError("RATE_LIMIT_REDIS_URL must be configured for production")
-            if not redis_url.startswith("rediss://"):
+            if redis_url and not redis_url.startswith("rediss://"):
                 raise ValueError("RATE_LIMIT_REDIS_URL must use TLS (rediss://) in production")
             secret = (self.jwt_secret or "").strip().lower()
             known_placeholders = {"secret", "secret-key", "jwt-secret", "changeme", "change-me", "test-secret"}

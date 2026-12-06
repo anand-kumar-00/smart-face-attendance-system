@@ -5,13 +5,16 @@ import hashlib
 import hmac
 import math
 from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 from secrets import token_hex
 from time import monotonic
 
+from pymongo import ReturnDocument
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from app.core.config import settings
+from app.core.database import mongo
 
 
 class RateLimitUnavailable(Exception):
@@ -82,16 +85,89 @@ return {1, 0}
         await self.client.aclose()
 
 
+class MongoRateLimitStore:
+    """Atomic shared sliding-window limits stored in MongoDB."""
+
+    def __init__(self, collection):
+        self.collection = collection
+
+    async def connect(self):
+        await self.collection.create_index(
+            "expires_at",
+            expireAfterSeconds=0,
+            name="rate_limit_expiry",
+        )
+
+    async def check(self, key: str, limit: int, window_ms: int) -> tuple[bool, int]:
+        member = token_hex(16)
+        pipeline = [
+            {
+                "$set": {
+                    "events": {
+                        "$filter": {
+                            "input": {"$ifNull": ["$events", []]},
+                            "as": "event",
+                            "cond": {
+                                "$gt": [
+                                    "$$event.occurred_at",
+                                    {"$subtract": ["$$NOW", window_ms]},
+                                ]
+                            },
+                        }
+                    }
+                }
+            },
+            {
+                "$set": {
+                    "events": {
+                        "$cond": [
+                            {"$lt": [{"$size": "$events"}, limit]},
+                            {
+                                "$concatArrays": [
+                                    "$events",
+                                    [{"id": member, "occurred_at": "$$NOW"}],
+                                ]
+                            },
+                            "$events",
+                        ]
+                    },
+                    "expires_at": {"$add": ["$$NOW", window_ms]},
+                }
+            },
+        ]
+        try:
+            document = await self.collection.find_one_and_update(
+                {"_id": key},
+                pipeline,
+                upsert=True,
+                return_document=ReturnDocument.AFTER,
+            )
+            events = document["events"]
+            if any(event["id"] == member for event in events):
+                return True, 0
+
+            oldest = min(event["occurred_at"] for event in events)
+            if oldest.tzinfo is None:
+                oldest = oldest.replace(tzinfo=timezone.utc)
+            retry_at = oldest + timedelta(milliseconds=window_ms)
+            retry_after = math.ceil((retry_at - datetime.now(timezone.utc)).total_seconds())
+            return False, max(1, retry_after)
+        except Exception:
+            raise RateLimitUnavailable from None
+
+
 class SharedRateLimiter:
     def __init__(
         self,
         environment: str | None = None,
         redis_url: str | None = None,
         key_secret: str | None = None,
+        mongo_collection=None,
     ):
         self._environment = environment if environment is not None else settings.app_env
         selected_url = redis_url if redis_url is not None else settings.rate_limit_redis_url
         self._redis_url = (selected_url or "").strip()
+        self._mongo_collection = mongo_collection
         stable_secret = settings.jwt_secret or self._redis_url or settings.jwt_signing_secret
         self._key_secret = (key_secret or stable_secret).encode("utf-8")
         self._store = (
@@ -103,7 +179,17 @@ class SharedRateLimiter:
     async def connect(self):
         if not self._redis_url:
             if self._environment == "production":
-                raise RuntimeError("Shared rate-limit storage is required in production")
+                try:
+                    collection = self._mongo_collection
+                    if collection is None:
+                        collection = mongo.database["rate_limits"]
+                    store = MongoRateLimitStore(collection)
+                    await store.connect()
+                except Exception:
+                    self._store = None
+                    raise RuntimeError("Shared rate-limit storage is unavailable") from None
+                self._store = store
+                return
             self._store = InMemoryRateLimitStore()
             return
 

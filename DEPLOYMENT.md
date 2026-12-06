@@ -69,7 +69,7 @@ On the backend host, configure:
 - `CLIENT_URL` as the exact HTTPS frontend origin
 - `ADMIN_EMAIL`, `ADMIN_NAME`, and `ADMIN_PASSWORD`
 - `ENABLE_FACE_ENROLLMENT=true` to allow student face enrollment
-- `RATE_LIMIT_REDIS_URL` as a TLS `rediss://` URL stored in the host's secret manager
+- Optional `RATE_LIMIT_REDIS_URL` as a TLS `rediss://` URL stored in the host's secret manager
 - `RATE_LIMIT_LOGIN` and `RATE_LIMIT_SENSITIVE` as count/period values
 
 Authentication uses a host-only `attendance_session` cookie scoped to `/api`.
@@ -83,17 +83,16 @@ requests. The frontend sends credentials automatically. There are no new
 authentication environment variables; cookie security follows `APP_ENV` and
 expiration follows `JWT_ACCESS_TOKEN_MINUTES`.
 
-Production startup requires the shared Redis service to respond to a ping.
-Requests to protected endpoints fail with HTTP 503 if Redis becomes unavailable;
-the limiter never silently falls back to process-local storage in production.
-Local development can omit `RATE_LIMIT_REDIS_URL` and uses the existing
-process-local limiter only for that single development process.
-Provision an authenticated Redis-compatible service reachable from every
-backend instance. Use its TLS endpoint in `RATE_LIMIT_REDIS_URL`, URL-encode
-reserved characters in credentials, and configure the value in the hosting
-Every backend replica must also use the same `JWT_SECRET`; the limiter uses it
-to create stable, non-reversible Redis keys from client address and route.
-Do not commit either secret or print them in startup logs.
+When `RATE_LIMIT_REDIS_URL` is configured, production uses that shared Redis
+service and requires its TLS endpoint (`rediss://`) to respond to a ping.
+Otherwise, production uses an atomic MongoDB sliding-window limiter in the
+existing database. Both backends are shared across service replicas and fail
+closed: a storage failure prevents startup or returns HTTP 503 for protected
+requests. Production never falls back to process-local rate limits. Local
+development can omit `RATE_LIMIT_REDIS_URL` and uses the process-local limiter
+for that single development process. Every backend replica must use the same
+`JWT_SECRET`; the limiter uses it to create stable, non-reversible keys from
+client address and route. Do not commit the secret or print it in startup logs.
 
 The current backend release must be deployed for these settings to take effect.
 Use the normal platform worker and replica configuration; all workers share the

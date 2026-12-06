@@ -1,11 +1,14 @@
 import asyncio
 import unittest
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from app.core.config import Settings
 from app.middleware.rate_limit import (
     InMemoryRateLimitStore,
+    MongoRateLimitStore,
     RateLimitUnavailable,
     RedisRateLimitStore,
     SharedRateLimiter,
@@ -42,6 +45,48 @@ class AtomicFakeRedis:
                                 if score > self.now_ms - int(window_ms)]
             self.events[key].append((self.now_ms, member))
             return [1, 0]
+
+
+class AtomicFakeMongoCollection:
+    """Shared, atomic test double for the MongoDB update pipeline."""
+
+    def __init__(self):
+        self.documents = {}
+        self.now = datetime.now(timezone.utc)
+        self.lock = asyncio.Lock()
+        self.fail = False
+        self.indexes = []
+
+    def __bool__(self):
+        raise AssertionError("Collection truthiness must not be evaluated")
+
+    async def create_index(self, field, **options):
+        self.indexes.append((field, options))
+
+    async def find_one_and_update(self, query, pipeline, **options):
+        if self.fail:
+            raise ConnectionError("private test failure")
+        cutoff = pipeline[0]["$set"]["events"]["$filter"]["cond"]["$gt"][1]
+        window_ms = cutoff["$subtract"][1]
+        event_condition = pipeline[1]["$set"]["events"]["$cond"]
+        limit = event_condition[0]["$lt"][1]
+        member = event_condition[1]["$concatArrays"][1][0]["id"]
+
+        async with self.lock:
+            events = [
+                event
+                for event in self.documents.get(query["_id"], {}).get("events", [])
+                if event["occurred_at"] > self.now - timedelta(milliseconds=window_ms)
+            ]
+            if len(events) < limit:
+                events.append({"id": member, "occurred_at": self.now})
+            document = {
+                "_id": query["_id"],
+                "events": events,
+                "expires_at": self.now + timedelta(milliseconds=window_ms),
+            }
+            self.documents[query["_id"]] = document
+            return deepcopy(document)
 
 
 class SensitiveRateLimitTests(unittest.IsolatedAsyncioTestCase):
@@ -199,9 +244,16 @@ class SensitiveRateLimitTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RateLimitConfigurationTests(unittest.TestCase):
-    def test_production_requires_shared_storage(self):
-        with self.assertRaisesRegex(ValueError, "RATE_LIMIT_REDIS_URL"):
-            Settings(app_env="production")
+    def test_production_can_use_shared_mongodb_without_redis(self):
+        configured = Settings(
+            app_env="production",
+            jwt_secret="a-random-production-secret-longer-than-thirty-two-characters",
+            mongodb_uri="mongodb+srv://test:test@example.mongodb.net/",
+            admin_email="admin@example.org",
+            admin_password="Long-enough-admin-password!",
+            client_url="https://attendance.example.org",
+        )
+        self.assertIsNone(configured.rate_limit_redis_url)
 
     def test_production_requires_tls_redis_url(self):
         with self.assertRaisesRegex(ValueError, "TLS"):
@@ -235,6 +287,110 @@ class RateLimitConfigurationTests(unittest.TestCase):
 
 
 class RateLimitLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_production_uses_mongodb_when_redis_is_not_configured(self):
+        collection = AtomicFakeMongoCollection()
+        limiter = SharedRateLimiter(
+            environment="production",
+            redis_url=None,
+            key_secret="production-key-secret",
+            mongo_collection=collection,
+        )
+
+        await limiter.connect()
+        self.assertIsInstance(limiter._store, MongoRateLimitStore)
+        self.assertEqual(collection.indexes[0][0], "expires_at")
+        self.assertEqual(
+            await limiter.check("127.0.0.1", "/api/auth/login", 1, 60_000),
+            (True, 0),
+        )
+        self.assertFalse(
+            (await limiter.check("127.0.0.1", "/api/auth/login", 1, 60_000))[0]
+        )
+
+    async def test_mongodb_sliding_window_is_shared_and_atomic(self):
+        from app.middleware import rate_limit
+
+        collection = AtomicFakeMongoCollection()
+        limiters = [
+            SharedRateLimiter(
+                environment="production",
+                redis_url=None,
+                key_secret="production-key-secret",
+                mongo_collection=collection,
+            )
+            for _ in range(2)
+        ]
+        for limiter in limiters:
+            await limiter.connect()
+
+        previous = rate_limit.settings.rate_limit_login
+        rate_limit.settings.rate_limit_login = "5/minute"
+        middlewares = [
+            SensitiveRateLimitMiddleware(None, limiter=limiter)
+            for limiter in limiters
+        ]
+        try:
+            responses = await asyncio.gather(*[
+                self.dispatch_for(middlewares[index % 2])
+                for index in range(20)
+            ])
+        finally:
+            rate_limit.settings.rate_limit_login = previous
+
+        self.assertEqual(sum(response.status_code == 200 for response in responses), 5)
+        self.assertEqual(sum(response.status_code == 429 for response in responses), 15)
+
+    async def test_mongodb_storage_failure_fails_closed(self):
+        collection = AtomicFakeMongoCollection()
+        limiter = SharedRateLimiter(
+            environment="production",
+            redis_url=None,
+            key_secret="production-key-secret",
+            mongo_collection=collection,
+        )
+        await limiter.connect()
+        collection.fail = True
+        middleware = SensitiveRateLimitMiddleware(None, limiter=limiter)
+
+        response = await self.dispatch_for(middleware)
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.body, b'{"detail":"Rate limiting service unavailable"}')
+
+    async def test_mongodb_expired_window_allows_a_new_request(self):
+        collection = AtomicFakeMongoCollection()
+        limiter = SharedRateLimiter(
+            environment="production",
+            redis_url=None,
+            key_secret="production-key-secret",
+            mongo_collection=collection,
+        )
+        await limiter.connect()
+
+        first = await limiter.check("127.0.0.1", "/api/auth/login", 1, 60_000)
+        blocked = await limiter.check("127.0.0.1", "/api/auth/login", 1, 60_000)
+        collection.now += timedelta(milliseconds=60_000)
+        after_expiration = await limiter.check(
+            "127.0.0.1",
+            "/api/auth/login",
+            1,
+            60_000,
+        )
+
+        self.assertEqual(first, (True, 0))
+        self.assertFalse(blocked[0])
+        self.assertEqual(after_expiration, (True, 0))
+
+    async def dispatch_for(self, middleware):
+        async def next_response(_request):
+            return SimpleNamespace(status_code=200)
+
+        request = SimpleNamespace(
+            url=SimpleNamespace(path="/api/auth/login"),
+            client=SimpleNamespace(host="127.0.0.1"),
+        )
+        return await middleware.dispatch(request, next_response)
+
     async def test_redis_connects_and_closes_through_async_client_lifecycle(self):
         client = SimpleNamespace(
             ping=AsyncMock(return_value=True),

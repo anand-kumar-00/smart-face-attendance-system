@@ -122,10 +122,12 @@
     Passwords are hashed with bcrypt. The application checks a submitted password against the hash rather than storing plaintext passwords.
 
 38. **What is rate limiting?**\
-    Rate limiting restricts how often a client can call selected endpoints, helping reduce abuse such as repeated login attempts. Production uses shared Redis storage.
+    Rate limiting restricts how often a client can call selected endpoints,
+    helping reduce abuse such as repeated login attempts. Production uses
+    shared MongoDB storage by default, or shared Redis when configured.
 
-39. **What happens if production Redis is unavailable?**\
-    The service fails closed: startup or sensitive requests fail instead of silently using a per-process memory limiter.
+39. **What happens if shared rate-limit storage is unavailable?**\
+    Production fails closed: startup fails or sensitive requests return HTTP 503 rather than silently using process-local limits. MongoDB is the default shared store; Redis can be configured as an alternative.
 
 40. **Are administrator and staff permissions different in the current app?**\
     Signup creates staff and an administrator can be bootstrapped from backend configuration, but both roles currently use the same application API permissions. A separate admin-only UI is not implemented.
