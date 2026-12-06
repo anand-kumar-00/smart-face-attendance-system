@@ -5,7 +5,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const backendTarget = env.BACKEND_PROXY_TARGET || 'http://127.0.0.1:8000'
-  const apiBaseUrl = env.VITE_API_BASE_URL || '/api'
+  const liveApiUrl = 'http://127.0.0.1:8000/api'
+  const apiBaseUrl = env.VITE_API_BASE_URL || (mode === 'live' ? liveApiUrl : '/api')
   const siteUrl = env.SITE_URL || ''
 
   if (
@@ -39,6 +40,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), siteMetadata],
+    define: {
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(apiBaseUrl),
+    },
     base: './',
     server: {
       host: true,

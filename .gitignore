@@ -23,6 +23,7 @@ npm-debug.log*
 # Editors and OS files
 .vscode/*
 !.vscode/tasks.json
+!.vscode/settings.json
 .idea/
 .DS_Store
 Thumbs.db

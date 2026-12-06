@@ -44,7 +44,16 @@ export default function Login() {
       }
       navigate('/')
     } catch (error) {
-      toast.error(error.response?.data?.detail || (mode === 'register' ? 'Unable to create account' : 'Unable to sign in'))
+      const detail = error.response?.data?.detail
+      const fallback = mode === 'register' ? 'Unable to create account' : 'Unable to sign in'
+      const message = typeof detail === 'string'
+        ? detail
+        : error.response
+          ? fallback
+          : error.request
+            ? 'Cannot reach the backend. Start FastAPI on port 8000, then try again.'
+            : fallback
+      toast.error(message)
     } finally {
       setSubmitting(false)
     }

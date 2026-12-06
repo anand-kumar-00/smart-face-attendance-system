@@ -36,7 +36,10 @@ class Settings(BaseSettings):
     admin_email: str | None = None
     admin_name: str = "Administrator"
     admin_password: str | None = None
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5500,http://127.0.0.1:5500"
+    )
     client_url: str = ""
     jwt_secret: str | None = None
     jwt_access_token_minutes: int = 480
@@ -46,7 +49,8 @@ class Settings(BaseSettings):
         if self.app_env == "production":
             return [self.client_url]
         combined = f"{self.cors_origins},{self.client_url}"
-        return list(dict.fromkeys(origin.strip().rstrip("/") for origin in combined.split(",") if origin.strip()))
+        origins = [origin.strip().rstrip("/") for origin in combined.split(",") if origin.strip()]
+        return list(dict.fromkeys(origins))
 
     @property
     def resolved_face_template_dir(self) -> Path:

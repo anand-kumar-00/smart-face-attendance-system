@@ -48,22 +48,23 @@ in development.
 ### Using VS Code Live Server
 
 Live Server cannot run React source files because it does not provide Vite's
-JavaScript transformation or `/api` proxy. Build a Live Server bundle with
-`npm run build:live` (a normal production build uses a relative API path and is
-not suitable here):
+JavaScript transformation or `/api` proxy. The workspace builds a Live Server
+bundle automatically when it opens and serves `frontend/dist` on port 5500.
+The backend task creates its virtual environment, installs backend requirements
+the first time, and starts FastAPI on port 8000. Install frontend dependencies
+once, allow VS Code's automatic tasks when prompted, then click **Go Live**.
 
 ```powershell
 cd frontend
-Copy-Item .env.example .env.local
-# Set VITE_API_BASE_URL=http://127.0.0.1:8000/api in frontend/.env.local
-npm run build:live
+npm ci
 ```
 
-Open `frontend/dist/index.html` with Live Server. Live mode uses hash routing so
-navigation stays within that file, and requires an absolute
-`VITE_API_BASE_URL`. Keep FastAPI running on port 8000. Backend CORS allows the
-Live Server origins on port 5500. Restart the backend after changing
-`backend/.env`.
+Live mode uses hash routing and connects to
+`http://127.0.0.1:8000/api`, which VS Code forwards to the backend in
+Codespaces.
+Override `VITE_API_BASE_URL` in `frontend/.env.live.local` if needed. If
+automatic tasks are not running, run **Tasks: Run Task** and select **Start
+FastAPI backend**.
 
 ## Environment
 
