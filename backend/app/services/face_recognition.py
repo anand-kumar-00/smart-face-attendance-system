@@ -9,7 +9,10 @@ import cv2
 import numpy as np
 
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
-MATCH_DISTANCE_LIMIT = 65.0
+MIN_SIMILARITY_THRESHOLD = 0.3
+MAX_SIMILARITY_THRESHOLD = 0.8
+MIN_FACE_SIZE = 40
+MAX_FACE_SIZE = 300
 FACE_SIZE = (200, 200)
 
 
@@ -134,16 +137,29 @@ class FaceRecognitionService:
         self._faces_by_student[student_id] = face.copy()
         self._train()
 
-    def recognize(self, image: np.ndarray) -> list[FaceMatch]:
+    def recognize(
+        self,
+        image: np.ndarray,
+        similarity_threshold: float = 0.35,
+        min_face_size: int = 80,
+    ) -> list[FaceMatch]:
+        if not MIN_SIMILARITY_THRESHOLD <= similarity_threshold <= MAX_SIMILARITY_THRESHOLD:
+            raise ValueError("similarity_threshold must be between 0.3 and 0.8")
+        if not MIN_FACE_SIZE <= min_face_size <= MAX_FACE_SIZE:
+            raise ValueError("min_face_size must be between 40 and 300")
+
         gray, boxes = self._find_faces(image)
         matches = []
         for box in boxes:
+            x, y, width, height = box
+            if width < min_face_size or height < min_face_size:
+                continue
             student_id = None
             confidence = 0.0
             if self._faces_by_student:
                 label, distance = self._recognizer.predict(self._normalise_face(gray, box))
                 confidence = max(0.0, min(1.0, 1 - float(distance) / 100))
-                if distance <= MATCH_DISTANCE_LIMIT:
+                if confidence >= similarity_threshold:
                     student_id = self._student_by_label.get(label)
             matches.append(FaceMatch(student_id, confidence, box))
         return matches

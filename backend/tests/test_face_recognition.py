@@ -16,7 +16,7 @@ from app.api.routes.faces import (
     register_face,
     router as faces_router,
 )
-from app.schemas.faces import FaceImageRequest
+from app.schemas.faces import FaceImageRequest, FaceRecognitionRequest
 from app.services.face_recognition import FACE_SIZE, FaceInputError, FaceRecognitionService
 
 
@@ -59,6 +59,46 @@ class FaceRecognitionTests(unittest.TestCase):
     def test_rejects_malformed_base64(self) -> None:
         with self.assertRaises(FaceInputError):
             self.service.decode_image("not-base64")
+
+    def test_recognition_request_validates_settings_ranges(self) -> None:
+        valid = FaceRecognitionRequest(
+            image_data="image",
+            similarity_threshold=0.35,
+            min_face_size=80,
+        )
+        self.assertEqual(valid.similarity_threshold, 0.35)
+        self.assertEqual(valid.min_face_size, 80)
+
+        with self.assertRaises(Exception):
+            FaceRecognitionRequest(image_data="image", similarity_threshold=0.29)
+        with self.assertRaises(Exception):
+            FaceRecognitionRequest(image_data="image", min_face_size=301)
+
+    def test_recognition_applies_similarity_threshold_and_min_face_size(self) -> None:
+        image = np.full((240, 320, 3), 127, dtype=np.uint8)
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        self.service.set_template("student-1", np.full(FACE_SIZE, 127, dtype=np.uint8))
+
+        recognizer = SimpleNamespace(predict=Mock(return_value=(0, 50.0)))
+        with patch.object(
+            self.service,
+            "_find_faces",
+            return_value=(gray, [(20, 20, 120, 120), (180, 180, 30, 30)]),
+        ), patch.object(self.service, "_recognizer", recognizer):
+            strict = self.service.recognize(
+                image,
+                similarity_threshold=0.60,
+                min_face_size=40,
+            )
+            self.assertEqual(len(strict), 1)
+            self.assertIsNone(strict[0].student_id)
+
+            permissive = self.service.recognize(
+                image,
+                similarity_threshold=0.35,
+                min_face_size=40,
+            )
+            self.assertEqual(permissive[0].student_id, "student-1")
 
     def test_accepts_line_wrapped_base64(self) -> None:
         image = np.zeros((240, 320, 3), dtype=np.uint8)

@@ -11,6 +11,8 @@ class FaceImageRequest(BaseModel):
 
 class FaceRecognitionRequest(BaseModel):
     image_data: str = Field(min_length=1, max_length=6_000_000)
+    similarity_threshold: float = Field(default=0.35, ge=0.3, le=0.8)
+    min_face_size: int = Field(default=80, ge=40, le=300)
 
 
 class FaceRegistrationResponse(BaseModel):

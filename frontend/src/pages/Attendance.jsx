@@ -10,6 +10,7 @@ import EmptyState from '../components/common/EmptyState'
 import StatusBadge from '../components/common/StatusBadge'
 import PageHeader from '../components/layout/PageHeader'
 import useAttendanceData from '../hooks/useAttendanceData'
+import useLocalStorage from '../hooks/useLocalStorage'
 import useToast from '../hooks/useToast'
 import {
   ATTENDANCE_STATUSES,
@@ -25,6 +26,11 @@ const INITIAL_SETUP = { classId: '', subject: '', lecture: '' }
 export default function Attendance() {
   const { classes, students, sessions, recordSession } = useAttendanceData()
   const toast = useToast()
+  const [recognitionSettings] = useLocalStorage('recognitionSettings', {
+    similarityThreshold: 0.35,
+    requiredFrames: 3,
+    minFaceSize: 80,
+  })
 
   const [setup, setSetup] = useState(INITIAL_SETUP)
   const [status, setStatus] = useState('idle') // idle | running | paused | stopped
@@ -35,6 +41,7 @@ export default function Attendance() {
   const attemptedSchedulesRef = useRef(new Set())
   const startSessionRef = useRef(null)
   const stopSessionRef = useRef(null)
+  const consecutiveMatchesRef = useRef({})
 
   const selectedClass = classes.find((classItem) => classItem.id === setup.classId)
   const roster = useMemo(
@@ -84,6 +91,7 @@ export default function Attendance() {
     setMarks({})
     setRecognizedStudents([])
     setUnknownFaceCount(0)
+    consecutiveMatchesRef.current = {}
     setStatus('running')
     toast.info(
       scheduledSlot
@@ -225,11 +233,26 @@ export default function Attendance() {
       (match) => match.student_id && !rosterById.has(match.student_id),
     ).length
 
-    setRecognizedStudents(rosterMatches)
+    const requiredFrames = Math.max(
+      1,
+      Math.min(10, Math.round(Number(recognitionSettings.requiredFrames) || 3)),
+    )
+    const previousMatches = consecutiveMatchesRef.current
+    const matchedIds = new Set(rosterMatches.map((match) => match.id))
+    const nextMatches = {}
+    matchedIds.forEach((studentId) => {
+      nextMatches[studentId] = (previousMatches[studentId] || 0) + 1
+    })
+    consecutiveMatchesRef.current = nextMatches
+    const confirmedMatches = rosterMatches.filter(
+      (match) => nextMatches[match.id] >= requiredFrames,
+    )
+
+    setRecognizedStudents(confirmedMatches)
     setUnknownFaceCount(result.unknown_count + offRosterCount)
     setMarks((current) => {
       const next = { ...current }
-      rosterMatches.forEach((match) => {
+      confirmedMatches.forEach((match) => {
         if (!next[match.id]) {
           next[match.id] = { status: 'present', method: 'face-recognition', time: formatTimeNow() }
         }

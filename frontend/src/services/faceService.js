@@ -9,8 +9,12 @@ export async function registerFace(studentId, imageData, consent = false) {
   return data
 }
 
-export async function recognizeFaces(imageData) {
-  const { data } = await api.post('/faces/recognize', { image_data: imageData })
+export async function recognizeFaces(imageData, recognitionSettings) {
+  const { data } = await api.post('/faces/recognize', {
+    image_data: imageData,
+    similarity_threshold: recognitionSettings?.similarityThreshold ?? 0.35,
+    min_face_size: recognitionSettings?.minFaceSize ?? 80,
+  })
   return data
 }
 

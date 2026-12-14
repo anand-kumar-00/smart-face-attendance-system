@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { recognizeFaces } from '../../services/faceService'
+import useLocalStorage from '../../hooks/useLocalStorage'
 
 const SCAN_INTERVAL_MS = 2500
 
 export default function FaceCamera({ status, onResults }) {
   const videoRef = useRef(null)
   const onResultsRef = useRef(onResults)
+  const [recognitionSettings] = useLocalStorage('recognitionSettings', {
+    similarityThreshold: 0.35,
+    requiredFrames: 3,
+    minFaceSize: 80,
+  })
   const [cameraError, setCameraError] = useState('')
 
   onResultsRef.current = onResults
@@ -59,7 +65,10 @@ export default function FaceCamera({ status, onResults }) {
           context.drawImage(video, 0, 0, canvas.width, canvas.height)
 
           try {
-            const result = await recognizeFaces(canvas.toDataURL('image/jpeg', 0.75))
+            const result = await recognizeFaces(
+              canvas.toDataURL('image/jpeg', 0.75),
+              recognitionSettings,
+            )
             if (active) onResultsRef.current(result)
           } catch (error) {
             if (active) {

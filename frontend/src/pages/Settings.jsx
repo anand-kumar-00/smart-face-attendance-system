@@ -7,7 +7,7 @@ import useToast from '../hooks/useToast'
 import useAuth from '../hooks/useAuth'
 
 const DEFAULT_SETTINGS = {
-  similarityThreshold: 0.45,
+  similarityThreshold: 0.35,
   requiredFrames: 3,
   minFaceSize: 80,
 }

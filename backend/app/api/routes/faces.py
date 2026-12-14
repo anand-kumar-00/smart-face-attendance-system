@@ -88,7 +88,11 @@ async def recognize_faces(
 ) -> FaceRecognitionResponse:
     try:
         image = face_recognition.decode_image(request.image_data)
-        recognized = face_recognition.recognize(image)
+        recognized = face_recognition.recognize(
+            image,
+            similarity_threshold=request.similarity_threshold,
+            min_face_size=request.min_face_size,
+        )
         owned_students = await mongo.database["students"].find(
             {"owner_id": current_user["id"]}, {"id": 1}
         ).to_list(length=None)
