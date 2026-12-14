@@ -65,6 +65,7 @@ class ClassResponse(BaseModel):
     teacherName: str = ""
     subjects: list[str] = Field(default_factory=list)
     schedule: list[ScheduleSlot] = Field(default_factory=list)
+    classroom: str | None = None
 
 
 class SessionRecord(BaseModel):
@@ -84,6 +85,7 @@ class SessionCreate(BaseModel):
     absent: int = Field(ge=0)
     excused: int = Field(ge=0)
     records: list[SessionRecord] = Field(default_factory=list)
+    activeSessionId: str | None = Field(default=None, min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def validate_records(self) -> "SessionCreate":
@@ -108,6 +110,7 @@ class SessionUpdate(BaseModel):
     absent: int = Field(ge=0)
     excused: int = Field(ge=0)
     records: list[SessionRecord] | None = None
+    activeSessionId: str | None = Field(default=None, min_length=1, max_length=100)
 
     @model_validator(mode="after")
     def validate_records(self) -> "SessionUpdate":

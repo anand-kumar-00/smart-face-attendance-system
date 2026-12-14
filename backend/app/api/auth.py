@@ -77,6 +77,20 @@ async def get_current_user(
     return user
 
 
+async def require_admin(current_user: dict = Depends(get_current_user)) -> dict:
+    """Require the role loaded from the current database user record."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator access required")
+    return current_user
+
+
+async def require_staff(current_user: dict = Depends(get_current_user)) -> dict:
+    """Require a staff account for attendance operations."""
+    if current_user.get("role") != "staff":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff access required")
+    return current_user
+
+
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(body: RegisterRequest, response: Response) -> AuthResponse:
     email = str(body.email).strip().lower()

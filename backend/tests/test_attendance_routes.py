@@ -2,7 +2,7 @@ import asyncio
 import copy
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -12,10 +12,11 @@ from app.api.routes.attendance import (
     delete_class,
     delete_session,
     delete_student,
+    migrate_local_storage,
     update_session,
     update_student,
 )
-from app.schemas.attendance import SessionCreate, SessionUpdate, StudentUpdate
+from app.schemas.attendance import MigrationRequest, SessionCreate, SessionUpdate, StudentUpdate
 
 
 OWNER = {"id": "owner-1"}
@@ -169,6 +170,7 @@ def request(records, subject="Math", schedule_key=None):
         date="2026-12-01",
         startTime="09:00",
         scheduleKey=schedule_key,
+        activeSessionId="active-session-1",
         **counts,
         records=records,
     )
@@ -182,6 +184,12 @@ class AttendanceSessionRouteTests(unittest.TestCase):
             "classes": FakeCollection([CLASS, {"owner_id": OWNER["id"], "id": "class-2"}]),
             "students": self.students,
             "sessions": self.sessions,
+            "active_attendance_sessions": FakeCollection([{
+                "id": "active-session-1", "owner_id": OWNER["id"], "user_id": OWNER["id"],
+                "class_id": CLASS["id"], "location_id": "location-1", "status": "active",
+                "subject": "Math", "lecture": "Lecture 1", "date": "2026-12-01",
+                "start_time": "09:00", "schedule_key": None,
+            }]),
             "face_templates": FakeCollection([{
                 "_id": "student-1",
                 "student_id": "student-1",
@@ -196,6 +204,19 @@ class AttendanceSessionRouteTests(unittest.TestCase):
         self.patch = patch("app.api.routes.attendance.mongo", self.mongo)
         self.patch.start()
         self.addCleanup(self.patch.stop)
+        self.proof_patch = patch(
+            "app.api.routes.attendance.validate_active_attendance_session",
+            new=AsyncMock(return_value={
+                "id": "active-session-1",
+                "location_id": "location-1",
+                "location_verified_at": "2026-12-01T09:00:00+00:00",
+                "location_accuracy_band": "high",
+                "subject": "Math", "lecture": "Lecture 1", "date": "2026-12-01",
+                "start_time": "09:00", "schedule_key": None,
+            }),
+        )
+        self.proof_patch.start()
+        self.addCleanup(self.proof_patch.stop)
 
     def student_doc(self, student_id="student-1"):
         return next(item for item in self.students.documents if item["id"] == student_id)
@@ -211,6 +232,16 @@ class AttendanceSessionRouteTests(unittest.TestCase):
         self.assertEqual(created.present, 1)
         self.assertEqual(self.student_doc()["attendance"]["Math"], {"conducted": 1, "attended": 1})
         self.assertEqual(self.student_doc("student-2")["attendance"]["Math"], {"conducted": 1, "attended": 0})
+
+    def test_legacy_migration_cannot_bypass_verified_attendance_writes(self):
+        for body in (
+            MigrationRequest(sessions=[{"id": "forged-session"}]),
+            MigrationRequest(students=[{"id": "student-x", "attendance": {"Math": {"conducted": 1, "attended": 1}}}]),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(migrate_local_storage(body, OWNER))
+            self.assertEqual(raised.exception.status_code, 403)
+        self.assertEqual(self.sessions.documents, [])
 
     def test_class_with_attendance_history_cannot_be_deleted(self):
         self.students.documents.clear()

@@ -4,7 +4,7 @@ from secrets import token_hex
 from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import DuplicateKeyError
 
-from app.api.auth import get_current_user
+from app.api.auth import get_current_user, require_staff
 from app.core.database import mongo
 from app.services.face_recognition import face_recognition
 from app.schemas.attendance import (
@@ -20,6 +20,7 @@ from app.schemas.attendance import (
     StudentResponse,
     StudentUpdate,
 )
+from app.services.geofence import validate_active_attendance_session
 
 router = APIRouter(prefix="/attendance", tags=["Attendance data"])
 
@@ -198,6 +199,18 @@ async def ensure_indexes() -> None:
     await _ensure_indexes()
 
 
+async def _class_response(document: dict) -> ClassResponse:
+    clean = _clean(document)
+    location_id = document.get("location_id")
+    if location_id:
+        location = await mongo.database["classroom_locations"].find_one(
+            {"id": location_id, "active": True}, {"building": 1, "room_number": 1}
+        )
+        if location:
+            clean["classroom"] = f"{location['building']} · {location['room_number']}"
+    return ClassResponse(**clean)
+
+
 @router.get("/students", response_model=list[StudentResponse])
 async def list_students(current_user: dict = Depends(get_current_user)) -> list[StudentResponse]:
     cursor = mongo.database["students"].find(_owner_filter(current_user)).sort("studentCode", 1)
@@ -344,7 +357,7 @@ async def delete_student(
 async def list_classes(current_user: dict = Depends(get_current_user)) -> list[ClassResponse]:
     cursor = mongo.database["classes"].find(_owner_filter(current_user)).sort("name", 1)
     documents = await cursor.to_list(length=None)
-    return [ClassResponse(**_clean(document)) for document in documents]
+    return [await _class_response(document) for document in documents]
 
 
 @router.post("/classes", response_model=ClassResponse, status_code=status.HTTP_201_CREATED)
@@ -364,7 +377,7 @@ async def create_class(
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     await mongo.database["classes"].insert_one(document)
-    return ClassResponse(**_clean(document))
+    return await _class_response(document)
 
 
 @router.get("/classes/{class_id}", response_model=ClassResponse)
@@ -375,7 +388,7 @@ async def get_class(
     document = await mongo.database["classes"].find_one({**_owner_filter(current_user), "id": class_id})
     if document is None:
         raise HTTPException(status_code=404, detail="Class not found")
-    return ClassResponse(**_clean(document))
+    return await _class_response(document)
 
 
 @router.put("/classes/{class_id}", response_model=ClassResponse)
@@ -400,7 +413,7 @@ async def update_class(
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Class not found")
     document = await collection.find_one({**_owner_filter(current_user), "id": class_id})
-    return ClassResponse(**_clean(document))
+    return await _class_response(document)
 
 
 @router.delete("/classes/{class_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -446,12 +459,12 @@ async def list_sessions(current_user: dict = Depends(get_current_user)) -> list[
 @router.post("/sessions", response_model=SessionResponse, status_code=status.HTTP_201_CREATED)
 async def create_session(
     request: SessionCreate,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_staff),
 ) -> SessionResponse:
     owner = _owner_filter(current_user)
     document = {
         "id": f"ss{token_hex(12)}",
-        **request.model_dump(),
+        **request.model_dump(exclude={"activeSessionId"}),
         "owner_id": current_user["id"],
         "created_at": datetime.now(timezone.utc).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -469,6 +482,24 @@ async def create_session(
                         status_code=422,
                         detail="Choose a class that belongs to your account",
                     )
+                active_session = await validate_active_attendance_session(
+                    database, current_user, request.classId,
+                    request.activeSessionId or "", session=db_session,
+                )
+                if any((
+                    request.subject != active_session.get("subject"),
+                    request.lecture != active_session.get("lecture"),
+                    request.date != active_session.get("date"),
+                    request.startTime != active_session.get("start_time"),
+                    request.scheduleKey != active_session.get("schedule_key"),
+                )):
+                    raise HTTPException(status_code=403, detail="Attendance does not match the verified active session")
+                document.update({
+                    "location_id": active_session["location_id"],
+                    "locationVerifiedAt": active_session["location_verified_at"],
+                    "locationAccuracyBand": active_session["location_accuracy_band"],
+                    "verified_by": current_user["id"],
+                })
                 records = document["records"]
                 await _validate_session_students(
                     database, owner, request.classId, records, db_session
@@ -488,6 +519,11 @@ async def create_session(
                         database, owner, student_id, db_session
                     )
                 await database["sessions"].insert_one(document, session=db_session)
+                await database["active_attendance_sessions"].update_one(
+                    {"id": active_session["id"], "status": "active"},
+                    {"$set": {"status": "completed", "completed_at": datetime.now(timezone.utc), "attendance_session_id": document["id"]}},
+                    session=db_session,
+                )
                 for student_id in {record["studentId"] for record in records}:
                     await _recalculate_student_attendance(
                         database, owner, student_id, db_session
@@ -518,7 +554,7 @@ async def get_session(
 async def update_session(
     session_id: str,
     request: SessionUpdate,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_staff),
 ) -> SessionResponse:
     owner = _owner_filter(current_user)
     database = mongo.database
@@ -530,6 +566,11 @@ async def update_session(
             )
             if existing is None:
                 raise HTTPException(status_code=404, detail="Session not found")
+
+            active_session = await validate_active_attendance_session(
+                database, current_user, existing["classId"],
+                request.activeSessionId or "", session=db_session,
+            )
 
             old_records = existing.get("records", [])
             old_student_ids = [record["studentId"] for record in old_records]
@@ -544,7 +585,7 @@ async def update_session(
                 else old_records
             )
             counts = _attendance_counts(records)
-            requested_counts = request.model_dump(exclude={"records"})
+            requested_counts = request.model_dump(exclude={"records", "activeSessionId"})
             if records and counts != requested_counts:
                 raise HTTPException(
                     status_code=422,
@@ -564,6 +605,10 @@ async def update_session(
             changes = {
                 **requested_counts,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
+                "location_id": active_session["location_id"],
+                "locationVerifiedAt": active_session["location_verified_at"],
+                "locationAccuracyBand": active_session["location_accuracy_band"],
+                "verified_by": current_user["id"],
             }
             if request.records is not None:
                 changes["records"] = records
@@ -586,7 +631,8 @@ async def update_session(
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_session(
     session_id: str,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_staff),
+    active_session_id: str | None = None,
 ) -> None:
     owner = _owner_filter(current_user)
     database = mongo.database
@@ -598,6 +644,10 @@ async def delete_session(
             )
             if existing is None:
                 raise HTTPException(status_code=404, detail="Session not found")
+            await validate_active_attendance_session(
+                database, current_user, existing["classId"],
+                active_session_id or "", session=db_session,
+            )
             affected_student_ids = {
                 record["studentId"] for record in existing.get("records", [])
             }
@@ -619,6 +669,11 @@ async def migrate_local_storage(
     request: MigrationRequest,
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, int]:
+    if request.sessions or any(student.get("attendance") for student in request.students):
+        raise HTTPException(
+            status_code=403,
+            detail="Attendance data must be recorded through verified attendance flows",
+        )
     owner_id = current_user["id"]
     migrated = {"students": 0, "classes": 0, "sessions": 0}
 
@@ -651,7 +706,7 @@ async def migrate_local_storage(
             "rollNumber": str(legacy["rollNumber"]),
             "registeredOn": str(legacy["registeredOn"]),
             "faceRegistered": bool(legacy.get("faceRegistered", False)),
-            "attendance": dict(legacy.get("attendance", {})),
+            "attendance": {},
             "owner_id": owner_id,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }

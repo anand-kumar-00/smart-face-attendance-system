@@ -4,6 +4,7 @@ import {
   FileText,
   LayoutDashboard,
   LogOut,
+  MapPin,
   ScanFace,
   Settings,
   Users,
@@ -23,7 +24,7 @@ const NAV_ITEMS = [
 ]
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { signOut } = useAuth()
+  const { signOut, user } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
   const openClass = isOpen ? ' is-open' : ''
@@ -51,7 +52,7 @@ export default function Sidebar({ isOpen, onClose }) {
         </div>
 
         <nav className="sidebar__nav">
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          {[...NAV_ITEMS, ...(user?.role === 'admin' ? [{ to: '/admin/locations', label: 'Classroom locations', icon: MapPin }] : [])].map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className="sidebar__link">
               <Icon size={19} />
               {label}

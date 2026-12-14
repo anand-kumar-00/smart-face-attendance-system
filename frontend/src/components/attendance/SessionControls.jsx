@@ -10,7 +10,7 @@ const STATUS_BADGES = {
 }
 
 /** status: 'idle' | 'running' | 'paused' | 'stopped' */
-export default function SessionControls({ status, canStart, onStart, onPause, onResume, onStop }) {
+export default function SessionControls({ status, canStart, canResume = true, onStart, onPause, onResume, onStop }) {
   const [badgeVariant, badgeLabel] = STATUS_BADGES[status]
   const isActive = status === 'running' || status === 'paused'
 
@@ -31,7 +31,7 @@ export default function SessionControls({ status, canStart, onStart, onPause, on
           </button>
         )}
         {status === 'paused' && (
-          <button type="button" className="button button--primary" onClick={onResume}>
+          <button type="button" className="button button--primary" disabled={!canResume} onClick={onResume}>
             <Play size={16} /> Resume
           </button>
         )}

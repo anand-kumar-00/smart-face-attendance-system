@@ -63,6 +63,8 @@ class FaceRecognitionTests(unittest.TestCase):
     def test_recognition_request_validates_settings_ranges(self) -> None:
         valid = FaceRecognitionRequest(
             image_data="image",
+            class_id="class-1",
+            active_session_id="active-session-1",
             similarity_threshold=0.35,
             min_face_size=80,
         )

@@ -8,6 +8,7 @@ import useAttendanceData from '../../hooks/useAttendanceData'
 export default function AppLayout() {
   const { isLoading, error, refresh } = useAttendanceData()
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const [migrationNotice, setMigrationNotice] = useState(() => window.localStorage.getItem('attendanceMigrationNotice') || '')
   const location = useLocation()
 
   // Close the mobile menu after navigating
@@ -26,6 +27,12 @@ export default function AppLayout() {
             <div className="data-status data-status--error" role="alert">
               <span>{error}</span>
               <button type="button" className="button button--secondary" onClick={refresh}>Retry</button>
+            </div>
+          )}
+          {migrationNotice && (
+            <div className="data-status" role="status">
+              <span>{migrationNotice}</span>
+              <button type="button" className="button button--secondary" onClick={() => { window.localStorage.removeItem('attendanceMigrationNotice'); setMigrationNotice('') }}>Dismiss</button>
             </div>
           )}
           <Outlet />

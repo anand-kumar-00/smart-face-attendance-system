@@ -20,6 +20,7 @@ import {
   getScheduledSlotsAt,
 } from '../utils/attendance'
 import { formatTimeNow, toLocalISODate } from '../utils/format'
+import attendanceApi from '../services/attendanceService'
 
 const INITIAL_SETUP = { classId: '', subject: '', lecture: '' }
 
@@ -37,6 +38,8 @@ export default function Attendance() {
   const [marks, setMarks] = useState({}) // { [studentId]: { status, method, time } }
   const [recognizedStudents, setRecognizedStudents] = useState([])
   const [unknownFaceCount, setUnknownFaceCount] = useState(0)
+  const [locationState, setLocationState] = useState('Location verification is required before attendance can start.')
+  const [locationProof, setLocationProof] = useState(null)
   const activeSessionRef = useRef(null)
   const attemptedSchedulesRef = useRef(new Set())
   const startSessionRef = useRef(null)
@@ -54,7 +57,20 @@ export default function Attendance() {
   )
 
   const isSessionActive = status === 'running' || status === 'paused'
-  const canStart = Boolean(setup.classId && setup.subject && setup.lecture)
+  const activeLocationProof = activeSessionRef.current
+    ? activeSessionRef.current.proof
+    : locationProof
+  const hasFreshSessionProof = Boolean(
+    activeLocationProof &&
+    activeLocationProof.classId === activeSessionRef.current?.setup.classId &&
+    Date.parse(activeLocationProof.expiresAt) > Date.now(),
+  )
+  const hasFreshSelectedProof = Boolean(
+    locationProof &&
+    locationProof.classId === setup.classId &&
+    Date.parse(locationProof.expiresAt) > Date.now(),
+  )
+  const canStart = Boolean(setup.classId && setup.subject && setup.lecture && hasFreshSelectedProof)
 
   const markCounts = useMemo(() => {
     const counts = { present: 0, late: 0, absent: 0, excused: 0 }
@@ -66,6 +82,10 @@ export default function Attendance() {
   const unmarkedCount = roster.length - Object.keys(marks).length
 
   const handleSetupChange = (field, value) => {
+    if (field === 'classId') {
+      setLocationProof(null)
+      setLocationState('Class changed. Verify the new classroom location before starting.')
+    }
     setSetup((current) => {
       if (field === 'classId') return { classId: value, subject: '', lecture: '' }
       if (field === 'subject') return { ...current, subject: value, lecture: '' }
@@ -78,15 +98,90 @@ export default function Attendance() {
     }
   }
 
-  const startSession = (sessionSetup, scheduledSlot = null) => {
+  const requestLocationProof = async (classId) => {
+    if (!navigator.geolocation) {
+      setLocationState('Location is unavailable in this browser.')
+      throw new Error('This browser does not support location verification.')
+    }
+    setLocationState('Checking classroom location…')
+    const position = await new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: 15000,
+      })
+    }).catch((error) => {
+      const message = error.code === 1
+        ? 'Location permission was denied.'
+        : error.code === 3
+          ? 'Location check timed out. Try again outdoors or near a window.'
+          : 'Could not read this device’s location.'
+      setLocationState(message)
+      throw new Error(message)
+    })
+    try {
+      const result = await attendanceApi.verifyLocation({
+        classId,
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracy: position.coords.accuracy,
+        timestamp: new Date(position.timestamp).toISOString(),
+      })
+      const nextProof = { value: result.proof, expiresAt: result.expires_at, classId }
+      setLocationProof(nextProof)
+      setLocationState('Classroom location verified.')
+      return nextProof
+    } catch (error) {
+      const reason = error.response?.data?.detail
+      const friendly = {
+        outside_classroom: 'You appear to be outside the assigned classroom.',
+        poor_accuracy: 'GPS accuracy is too low. Try again with a clearer view of the sky.',
+        stale_location: 'Location data was stale. Try again.',
+        location_unassigned: 'An administrator must assign a classroom to this class.',
+        location_unavailable: 'The assigned classroom is inactive. Contact an administrator.',
+      }[reason] || reason || 'Could not verify the classroom location.'
+      setLocationState(friendly)
+      throw new Error(friendly)
+    }
+  }
+
+  useEffect(() => {
+    if (!locationProof) return undefined
+    const remaining = Math.max(0, Date.parse(locationProof.expiresAt) - Date.now())
+    const timeoutId = window.setTimeout(() => {
+      setLocationProof(null)
+      setLocationState('Location verification expired. Verify again before starting attendance.')
+    }, remaining)
+    return () => window.clearTimeout(timeoutId)
+  }, [locationProof])
+
+  const startSession = async (sessionSetup, scheduledSlot = null) => {
     const sessionRoster = students.filter((student) => student.classId === sessionSetup.classId)
     if (sessionRoster.length === 0) {
       toast.error('This class has no students yet. Add students first.')
       return
     }
 
+    let proof
+    let serverSession
     const startedAt = new Date()
-    activeSessionRef.current = { setup: sessionSetup, startedAt, scheduledSlot }
+    try {
+      proof = await requestLocationProof(sessionSetup.classId)
+      serverSession = await attendanceApi.startActiveSession({
+        classId: sessionSetup.classId,
+        subject: sessionSetup.subject,
+        lecture: sessionSetup.lecture,
+        date: toLocalISODate(startedAt),
+        startTime: formatTimeNow(startedAt),
+        scheduleKey: scheduledSlot?.scheduleKey,
+        verificationProof: proof.value,
+      })
+    } catch (error) {
+      toast.error(error.response?.data?.detail || error.message || 'Could not start a verified session.')
+      return
+    }
+
+    activeSessionRef.current = { setup: sessionSetup, startedAt, scheduledSlot, proof, serverSession }
     setSetup(sessionSetup)
     setMarks({})
     setRecognizedStudents([])
@@ -120,6 +215,8 @@ export default function Attendance() {
       totals[finalMarks[student.id].status] += 1
     })
     try {
+      const proof = await requestLocationProof(activeSession.setup.classId)
+      await attendanceApi.reverifyActiveSession(activeSession.serverSession.id, proof.value)
       await recordSession(
       {
         classId: activeSession.setup.classId,
@@ -130,6 +227,7 @@ export default function Attendance() {
         ...(activeSession.scheduledSlot && {
           scheduleKey: activeSession.scheduledSlot.scheduleKey,
         }),
+        activeSessionId: activeSession.serverSession.id,
         ...totals,
       },
       sessionRoster.map((student) => ({
@@ -139,6 +237,9 @@ export default function Attendance() {
       )
     } catch (error) {
       toast.error(error.response?.data?.detail || error.message || 'Could not save attendance session')
+      activeSession.proof = null
+      setLocationProof(null)
+      setStatus('paused')
       return
     }
     activeSessionRef.current = null
@@ -209,9 +310,32 @@ export default function Attendance() {
     return () => window.clearInterval(intervalId)
   }, [classes, sessions, toast])
 
+  useEffect(() => {
+    if (!isSessionActive || !activeSessionRef.current) return undefined
+    const refreshId = window.setInterval(async () => {
+      const activeSession = activeSessionRef.current
+      if (!activeSession) return
+      try {
+        const proof = await requestLocationProof(activeSession.setup.classId)
+        await attendanceApi.reverifyActiveSession(activeSession.serverSession.id, proof.value)
+        activeSession.proof = proof
+      } catch (error) {
+        activeSession.proof = null
+        setLocationProof(null)
+        setStatus('paused')
+        toast.error(`Location verification expired: ${error.message}`)
+      }
+    }, 90000)
+    return () => window.clearInterval(refreshId)
+  }, [isSessionActive, toast])
+
   const handleStart = () => startSession(setup)
 
   const handleMark = (studentId, newStatus) => {
+    if (!hasFreshSessionProof) {
+      toast.error('Verify classroom location again before changing attendance.')
+      return
+    }
     setMarks((current) => ({
       ...current,
       [studentId]: { status: newStatus, method: 'manual', time: formatTimeNow() },
@@ -250,15 +374,6 @@ export default function Attendance() {
 
     setRecognizedStudents(confirmedMatches)
     setUnknownFaceCount(result.unknown_count + offRosterCount)
-    setMarks((current) => {
-      const next = { ...current }
-      confirmedMatches.forEach((match) => {
-        if (!next[match.id]) {
-          next[match.id] = { status: 'present', method: 'face-recognition', time: formatTimeNow() }
-        }
-      })
-      return next
-    })
   }
 
   return (
@@ -280,17 +395,39 @@ export default function Attendance() {
           onChange={handleSetupChange}
           disabled={isSessionActive}
         />
+        <button
+          type="button"
+          className="button button--secondary"
+          disabled={!setup.classId || isSessionActive}
+          onClick={async () => {
+            try { await requestLocationProof(setup.classId) }
+            catch (error) { toast.error(error.message) }
+          }}
+        >
+          Verify classroom location
+        </button>
         <SessionControls
           status={status}
           canStart={canStart}
+          canResume={hasFreshSessionProof}
           onStart={handleStart}
           onPause={() => setStatus('paused')}
-          onResume={() => setStatus('running')}
+          onResume={async () => {
+            try {
+              const proof = await requestLocationProof(activeSessionRef.current.setup.classId)
+              await attendanceApi.reverifyActiveSession(activeSessionRef.current.serverSession.id, proof.value)
+              activeSessionRef.current.proof = proof
+              setStatus('running')
+            } catch (error) {
+              if (activeSessionRef.current) activeSessionRef.current.proof = null
+              setLocationProof(null)
+              toast.error(error.message)
+            }
+          }}
           onStop={stopSession}
         />
         <p className="form-field__hint" role="status">
-          Scheduled classes start and save attendance automatically while this page is open.
-          Allow camera access before class; students not marked by the scheduled end are marked absent.
+          {locationState} Scheduled sessions also require a fresh server-verified classroom location.
         </p>
       </section>
 
@@ -300,7 +437,12 @@ export default function Attendance() {
             <div className="card__header">
               <h2>Camera preview</h2>
             </div>
-            <FaceCamera status={status} onResults={handleRecognitionResults} />
+            <FaceCamera
+              status={status}
+              onResults={handleRecognitionResults}
+              classId={activeSessionRef.current?.setup.classId || setup.classId}
+              activeSessionId={activeSessionRef.current?.serverSession.id}
+            />
           </section>
 
           <section className="card">
@@ -339,7 +481,7 @@ export default function Attendance() {
               <AttendanceRoster
                 students={roster}
                 marks={marks}
-                canEdit={isSessionActive}
+                canEdit={isSessionActive && hasFreshSessionProof}
                 onMark={handleMark}
               />
             </>

@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 
 import AppLayout from '../components/layout/AppLayout'
 import Attendance from '../pages/Attendance'
+import AdminLocations from '../pages/AdminLocations'
 import Classes from '../pages/Classes'
 import Dashboard from '../pages/Dashboard'
 import Login from '../pages/Login'
@@ -18,6 +19,13 @@ function ProtectedRoute({ children }) {
   return user ? children : <Navigate to="/login" replace />
 }
 
+function AdminRoute({ children }) {
+  const { user, isLoading } = useAuth()
+  if (isLoading) return null
+  if (!user) return <Navigate to="/login" replace />
+  return user.role === 'admin' ? children : <Navigate to="/" replace />
+}
+
 export default function AppRoutes() {
   return (
     <Routes>
@@ -31,6 +39,7 @@ export default function AppRoutes() {
         <Route path="/classes" element={<Classes />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/admin/locations" element={<AdminRoute><AdminLocations /></AdminRoute>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

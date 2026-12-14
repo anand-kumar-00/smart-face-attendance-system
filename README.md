@@ -3,6 +3,8 @@
 A React and FastAPI application for managing classes, students, attendance
 sessions, face enrollment, reports, and CSV exports.
 
+Administrator-managed classroom geofencing, API paths, proof lifetime, migration behavior, and verification limits are described in [docs/CLASSROOM_GEOFENCING.md](docs/CLASSROOM_GEOFENCING.md).
+
 ## Technology
 
 - Frontend: React 19, Vite, React Router, Axios, Lucide

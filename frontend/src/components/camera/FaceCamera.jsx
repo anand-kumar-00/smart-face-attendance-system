@@ -5,7 +5,7 @@ import useLocalStorage from '../../hooks/useLocalStorage'
 
 const SCAN_INTERVAL_MS = 2500
 
-export default function FaceCamera({ status, onResults }) {
+export default function FaceCamera({ status, onResults, classId, activeSessionId }) {
   const videoRef = useRef(null)
   const onResultsRef = useRef(onResults)
   const [recognitionSettings] = useLocalStorage('recognitionSettings', {
@@ -68,6 +68,8 @@ export default function FaceCamera({ status, onResults }) {
             const result = await recognizeFaces(
               canvas.toDataURL('image/jpeg', 0.75),
               recognitionSettings,
+              classId,
+              activeSessionId,
             )
             if (active) onResultsRef.current(result)
           } catch (error) {
@@ -98,7 +100,7 @@ export default function FaceCamera({ status, onResults }) {
       window.clearInterval(timer)
       stream?.getTracks().forEach((track) => track.stop())
     }
-  }, [status])
+  }, [status, classId, activeSessionId])
 
   return (
     <div className="face-camera">

@@ -265,12 +265,16 @@ class SensitiveRateLimitMiddleware(BaseHTTPMiddleware):
         prefix = settings.api_prefix.rstrip("/")
         auth_prefix = f"{prefix}/auth"
         faces_prefix = f"{prefix}/faces/"
+        location_verification_path = f"{prefix}/attendance/location-verifications"
+        active_sessions_prefix = f"{prefix}/attendance/active-sessions"
         rules = {
             f"{auth_prefix}/login": settings.rate_limit_login,
             f"{auth_prefix}/register": settings.rate_limit_login,
         }
         rule = rules.get(route)
         if route.startswith(faces_prefix):
+            rule = settings.rate_limit_sensitive
+        if route == location_verification_path or route.startswith(active_sessions_prefix):
             rule = settings.rate_limit_sensitive
 
         if rule:

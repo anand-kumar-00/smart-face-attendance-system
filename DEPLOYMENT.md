@@ -143,7 +143,7 @@ service. If the Render service URL changes, update both proxy targets before
 building and deploying. The proxy provides the same-origin API path, so the
 backend `CLIENT_URL` must still match the exact frontend origin.
 
-Live check on 2026-12-07: this Render service returns HTTP 200 from
+Historical live check on 2026-12-07 (not re-verified during the 2026-12-14 source change): this Render service returned HTTP 200 from
 `/api/health` and reports `database: connected`. However,
 `/api/auth/csrf` returns HTTP 404 from the running Uvicorn service. The current
 repository backend defines this route, so the deployed backend does not yet
@@ -153,7 +153,9 @@ before presenting. A request from the supplied Netlify origin also currently
 gets no `Access-Control-Allow-Origin` header and its preflight returns HTTP 400;
 verify CORS after the current backend release loads the configured
 `CLIENT_URL`. The proxy target update in this repository has not itself been
-deployed or verified through the public frontend.
+deployed or verified through the public frontend. No hosting-provider session,
+production credentials, or production database access was available during
+this source change, so this is not evidence of the current deployment state.
 
 ## 9. Production verification checklist
 
@@ -171,6 +173,12 @@ deployed or verified through the public frontend.
   `face_templates` collection, restart the backend, and verify recognition
   still works.
 - [ ] Verify CORS and the Netlify `/api/*` proxy from the production origin.
+- [ ] Configure a staging smoke-test account and run `scripts/smoke_test.py`
+  with `FRONTEND_URL`, `BACKEND_URL`, `SMOKE_TEST_EMAIL`, and
+  `SMOKE_TEST_PASSWORD`; never pass credentials on a command line or print them.
+- [ ] Configure an administrator test account in staging and verify location
+  CRUD, staff 403 behavior, assigned-class GPS verification, proof replay/expiry,
+  and location revision invalidation against an isolated database.
 - [ ] Verify the session cookie has Secure, HttpOnly, SameSite=Lax, and Path=/api;
   verify the CSRF cookie is Secure and the browser sends `X-CSRF-Token` on writes.
 - [ ] Inspect built frontend assets, public responses, and deployment logs for

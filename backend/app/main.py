@@ -17,6 +17,7 @@ from app.api.routes.attendance import ensure_indexes
 from app.services.face_recognition import face_recognition
 from app.middleware.csrf import csrf_protection
 from app.middleware.rate_limit import SensitiveRateLimitMiddleware, rate_limiter
+from app.api.routes.locations import ensure_location_indexes
 
 logging.basicConfig(
     level=logging.INFO,
@@ -86,6 +87,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
         await rate_limiter.connect()
         await ensure_indexes()
+        await ensure_location_indexes()
         await _load_face_templates()
         await _bootstrap_configured_admin()
         yield
@@ -114,7 +116,7 @@ def create_app() -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+        response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=(self)"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         return response
 

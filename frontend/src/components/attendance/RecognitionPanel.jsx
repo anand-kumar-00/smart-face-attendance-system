@@ -19,7 +19,7 @@ export default function RecognitionPanel({ recognizedStudents = [], unknownFaceC
         <EmptyState
           icon={ScanFace}
           title="No registered students recognised yet"
-          message="Registered students detected by the camera will appear here with their confidence scores."
+          message="Face matches are suggestions only. Confirm every attendance mark in the roster."
         />
       ) : (
         <ul className="recognition-list">
@@ -31,6 +31,11 @@ export default function RecognitionPanel({ recognizedStudents = [], unknownFaceC
             </li>
           ))}
         </ul>
+      )}
+      {recognizedStudents.length > 0 && (
+        <p className="form-field__hint" role="status">
+          These matches are uncalibrated suggestions, not attendance marks. Confirm each student in the roster.
+        </p>
       )}
     </div>
   )

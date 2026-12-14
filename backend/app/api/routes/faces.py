@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pymongo.errors import DuplicateKeyError
 
-from app.api.auth import get_current_user
+from app.api.auth import get_current_user, require_staff
 
 from app.schemas.faces import (
     FaceImageRequest,
@@ -17,6 +17,7 @@ from app.schemas.faces import (
 from app.services.face_recognition import FaceInputError, face_recognition
 from app.core.config import settings
 from app.core.database import mongo
+from app.services.geofence import validate_active_attendance_session
 
 router = APIRouter(prefix="/faces", tags=["Face recognition"])
 
@@ -84,20 +85,30 @@ async def register_face(
 @router.post("/recognize", response_model=FaceRecognitionResponse)
 async def recognize_faces(
     request: FaceRecognitionRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_staff),
 ) -> FaceRecognitionResponse:
     try:
+        await validate_active_attendance_session(
+            mongo.database, current_user, request.class_id, request.active_session_id,
+        )
         image = face_recognition.decode_image(request.image_data)
         recognized = face_recognition.recognize(
             image,
             similarity_threshold=request.similarity_threshold,
             min_face_size=request.min_face_size,
         )
-        owned_students = await mongo.database["students"].find(
-            {"owner_id": current_user["id"]}, {"id": 1}
+        roster_students = await mongo.database["students"].find(
+            {"owner_id": current_user["id"], "classId": request.class_id}, {"id": 1}
         ).to_list(length=None)
-        owned_ids = {student["id"] for student in owned_students}
-        matches = [match for match in recognized if match.student_id is None or match.student_id in owned_ids]
+        roster_ids = {student["id"] for student in roster_students}
+        off_roster_count = sum(
+            match.student_id is not None and match.student_id not in roster_ids
+            for match in recognized
+        )
+        matches = [
+            match for match in recognized
+            if match.student_id is None or match.student_id in roster_ids
+        ]
     except FaceInputError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -111,7 +122,7 @@ async def recognize_faces(
     ]
     return FaceRecognitionResponse(
         matches=results,
-        unknown_count=sum(match.student_id is None for match in matches),
+        unknown_count=sum(match.student_id is None for match in matches) + off_roster_count,
     )
 
 

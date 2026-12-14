@@ -63,20 +63,23 @@ export function AttendanceDataProvider({ children }) {
         readLegacy('attendanceClasses'),
         ['c1', 'c2', 'c3'],
       )
-      const legacySessions = withoutSeedRecords(
-        readLegacy('attendanceSessions'),
-        ['ss1', 'ss2', 'ss3', 'ss4', 'ss5', 'ss6', 'ss7', 'ss8', 'ss9', 'ss10'],
-      )
+      const legacySessions = window.localStorage.getItem('attendanceMigrationSessionsDeferred')
+        ? []
+        : withoutSeedRecords(
+          readLegacy('attendanceSessions'),
+          ['ss1', 'ss2', 'ss3', 'ss4', 'ss5', 'ss6', 'ss7', 'ss8', 'ss9', 'ss10'],
+        )
       if (legacyStudents.length || legacyClasses.length || legacySessions.length) {
         const migrated = await attendanceApi.migrateLocalStorage({
-          students: legacyStudents,
+          students: legacyStudents.map((student) => ({ ...student, attendance: {} })),
           classes: legacyClasses,
-          sessions: legacySessions,
+          // Legacy attendance records cannot be trusted as a location-verified write.
+          // Keep them in browser storage for manual reconciliation.
+          sessions: [],
         })
         if (
           migrated.students !== legacyStudents.length ||
-          migrated.classes !== legacyClasses.length ||
-          migrated.sessions !== legacySessions.length
+          migrated.classes !== legacyClasses.length
         ) {
           throw new Error(
             'Some existing records were not confirmed by the server; browser data was preserved.',
@@ -84,7 +87,13 @@ export function AttendanceDataProvider({ children }) {
         }
         window.localStorage.removeItem('attendanceStudents')
         window.localStorage.removeItem('attendanceClasses')
-        window.localStorage.removeItem('attendanceSessions')
+        if (legacySessions.length) {
+          window.localStorage.setItem('attendanceMigrationSessionsDeferred', 'true')
+          window.localStorage.setItem('attendanceSessions', JSON.stringify(legacySessions))
+          window.localStorage.setItem('attendanceMigrationNotice', `${legacySessions.length} legacy attendance sessions were kept in this browser and were not imported because they lack classroom verification.`)
+        } else {
+          window.localStorage.removeItem('attendanceSessions')
+        }
       }
       await refresh()
     }

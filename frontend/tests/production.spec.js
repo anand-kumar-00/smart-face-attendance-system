@@ -158,7 +158,7 @@ test('mobile navigation opens and navigates to reports', async ({ page }) => {
   await expect(page).toHaveURL(/\/reports$/)
 })
 
-test('legacy browser data migrates once and persists after reload', async ({ page }) => {
+test('legacy classes and students migrate while unverified sessions stay in browser storage', async ({ page }) => {
   const suffix = Date.now()
   const classId = `legacy-class-${suffix}`
   const studentId = `legacy-student-${suffix}`
@@ -183,26 +183,28 @@ test('legacy browser data migrates once and persists after reload', async ({ pag
   await expect(page.getByText('Seed Class', { exact: true })).toHaveCount(0)
   await page.reload()
   await expect(page.getByText('Migrated Class', { exact: true })).toBeVisible()
-  const migrationKeysRemain = await page.evaluate(() =>
-    ['attendanceStudents', 'attendanceClasses', 'attendanceSessions'].some((key) => localStorage.getItem(key) !== null),
-  )
-  expect(migrationKeysRemain).toBeFalsy()
+  await expect(page.getByRole('status').filter({ hasText: 'legacy attendance sessions were kept' })).toBeVisible()
+  const deferredSessions = await page.evaluate(() => JSON.parse(localStorage.getItem('attendanceSessions') || '[]'))
+  expect(deferredSessions.some((session) => session.id === sessionId)).toBeTruthy()
 
-  await page.evaluate(async ({ studentId, classId, sessionId }) => {
+  const deniedWrite = await page.evaluate(async (classId) => {
     const csrfResponse = await fetch('/api/auth/csrf', { credentials: 'include' })
     const { csrf_token } = await csrfResponse.json()
-    for (const path of [
-      `/api/attendance/students/${studentId}`,
-      `/api/attendance/classes/${classId}`,
-      `/api/attendance/sessions/${sessionId}`,
-    ]) {
-      await fetch(path, {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: { 'X-CSRF-Token': csrf_token },
-      })
+    return fetch('/api/attendance/sessions', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf_token },
+      body: JSON.stringify({ classId, subject: 'Test', lecture: 'Test', date: '2026-11-30', startTime: '09:00', present: 0, late: 0, absent: 0, excused: 0, records: [] }),
+    }).then((response) => response.status)
+  }, classId)
+  expect(deniedWrite).toBe(403)
+
+  await page.evaluate(async ({ studentId, classId }) => {
+    const csrfResponse = await fetch('/api/auth/csrf', { credentials: 'include' })
+    const { csrf_token } = await csrfResponse.json()
+    for (const path of [`/api/attendance/students/${studentId}`, `/api/attendance/classes/${classId}`]) {
+      await fetch(path, { method: 'DELETE', credentials: 'include', headers: { 'X-CSRF-Token': csrf_token } })
     }
-  }, { studentId, classId, sessionId })
+  }, { studentId, classId })
 })
 
 test('public signup always creates staff, never an administrator', async ({ request }) => {
@@ -216,6 +218,18 @@ test('public signup always creates staff, never an administrator', async ({ requ
   expect(response.status()).toBe(201)
   const result = await response.json()
   expect(result.user.role).toBe('staff')
+})
+
+test('staff cannot see or call administrator location management', async ({ page }) => {
+  await openWithSignedInSession(page)
+  await expect(page.getByRole('link', { name: 'Classroom locations' })).toHaveCount(0)
+  await page.goto('/admin/locations')
+  await expect(page).toHaveURL('/')
+  const status = await page.evaluate(async () => {
+    const response = await fetch('/api/admin/locations', { credentials: 'include' })
+    return response.status
+  })
+  expect(status).toBe(403)
 })
 
 test('signup form creates and signs in a staff account', async ({ page }) => {
